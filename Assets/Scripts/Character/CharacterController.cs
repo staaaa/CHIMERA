@@ -1,0 +1,203 @@
+using System;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+public class CharacterController : MonoBehaviour
+{
+    [Header("Horizontal Movement")]
+    [SerializeField] private float maxVelocity;
+    [SerializeField] private float moveAcceleration;
+    [SerializeField] private float moveDeceleration;
+    
+    [Header("Vertical Movement")]
+    [SerializeField] private float jumpBufferTime = 0.1f;
+    [SerializeField] private float fallingAcceleration;
+    [SerializeField] private float maxFallingSpeed;
+    [SerializeField] private float gravityStrength;
+    
+    [Header("Bhop & Jump Settings")]
+    [SerializeField] private float jumpForce;
+    [SerializeField] private float strafeAcceleration;
+    
+    [Header("Wallrun")]
+    [SerializeField] private float wallrunGraceTime = 2.0f;
+    [SerializeField] private float wallrunJumpBoost = 5.0f;
+
+    [Header("Gameobject references")]
+    [SerializeField] private PlayerState playerState;
+    [SerializeField] private Camera _camera;
+    [SerializeField] private GroundChecker _groundChecker;
+    
+    private Rigidbody _rb;
+    private InputSystem_Actions _actions;
+    private Vector2 input;
+    
+    //buffers and timers
+    private float _jumpBufferTimer;
+    private bool _wasJumpPressed;
+    private float _wallrunGraceTimer;
+    
+    void Awake()
+    {
+        _rb = GetComponent<Rigidbody>();
+        _actions = new InputSystem_Actions();
+        playerState.ResetState();
+        
+        //HARDCODED FOR NOW, HAVE TO CREATE INIT SCRIPT LATER
+        playerState.maxJumps = 2;
+        playerState.jumpsToConsume = 2;
+        
+        _rb.maxLinearVelocity = 1000f;
+    }
+
+    private void OnEnable() => _actions.MovementController.Enable();
+    private void OnDisable() => _actions.MovementController.Disable();
+
+    private void Update()
+    {
+        input = _actions.MovementController.Move.ReadValue<Vector2>();
+        
+        bool isJumpPressed = _actions.MovementController.Jump.ReadValue<float>() > 0.5f;
+        if (isJumpPressed && !_wasJumpPressed)
+        {
+            _jumpBufferTimer = jumpBufferTime;
+        }
+        _wasJumpPressed = isJumpPressed;
+        _jumpBufferTimer -= Time.deltaTime;
+        _wallrunGraceTimer -= Time.deltaTime;
+    }
+
+    private void FixedUpdate()
+    {
+        playerState.velocity = _rb.linearVelocity;
+        HandleVerticalMovement();
+        HandleHorizontalMovement();
+        _rb.linearVelocity = playerState.velocity;
+    }
+
+    private void HandleVerticalMovement()
+    {
+        // GRAVITY
+        if (!playerState.isGrounded)
+        {
+            if (playerState.startedWallrun && _wallrunGraceTimer > 0)
+            {
+                playerState.velocity.y = 0f;
+            }
+            // APPLY GRAVITY ONLY WHEN NOT WALLRUNING
+            else
+            {
+                playerState.velocity.y -= gravityStrength * fallingAcceleration * Time.fixedDeltaTime;
+                playerState.velocity.y = Mathf.Max(playerState.velocity.y, maxFallingSpeed);
+            }
+        }
+        else
+        {
+            if (playerState.velocity.y <= 0f)
+            {
+                playerState.velocity.y = 0f; 
+            } 
+        }
+        
+        // JUMPING
+        if (playerState.jumpsToConsume > 0 && _jumpBufferTimer > 0f)
+        {
+            if (playerState.startedWallrun)
+            {
+                Debug.Log("wallrun jump");
+                playerState.velocity.y = wallrunJumpBoost;
+                Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
+                playerState.velocity.x = wallNorm.x * jumpForce;
+                playerState.velocity.z = wallNorm.y * jumpForce;
+
+                playerState.wallJumped = true;
+                playerState.startedWallrun = false;
+                playerState.canWallrun = false;
+                _wallrunGraceTimer = 0f;
+            }
+            else
+            {
+                Debug.Log("normal jump");
+                playerState.velocity.y = jumpForce;
+            }
+            
+            _jumpBufferTimer = 0f; 
+            playerState.jumpsToConsume--;
+            _groundChecker.NotifyJumped();
+        }
+    }
+    
+    private void HandleHorizontalMovement()
+    {
+        Vector3 forward = _camera.transform.forward;
+        forward.y = 0;
+        forward.Normalize();
+        
+        Vector3 right = _camera.transform.right;
+        right.y = 0;
+        right.Normalize();
+        
+        Vector3 wishDir = (forward * input.y + right * input.x).normalized;
+        Vector2 wishDir2D = new Vector2(wishDir.x, wishDir.z);
+
+        Vector2 currentHorizontalVel = new Vector2(playerState.velocity.x, playerState.velocity.z);
+        
+        if (playerState.isGrounded)
+        {
+            float currentAccel = (input != Vector2.zero) ? moveAcceleration : moveDeceleration;
+            Vector2 targetHorizontalVel = wishDir2D * maxVelocity;
+            
+            if (input != Vector2.zero && currentHorizontalVel.magnitude > 0.5f)
+            {
+                float dotProduct = Vector2.Dot(currentHorizontalVel.normalized, targetHorizontalVel.normalized);
+                
+                if (dotProduct < 0.9f)
+                {
+                    currentAccel *= 10f; 
+                }
+            }
+
+            Vector2 newHorizontalVel = Vector2.MoveTowards(
+                currentHorizontalVel, 
+                targetHorizontalVel, 
+                currentAccel * Time.fixedDeltaTime
+            );
+            
+            playerState.velocity.x = newHorizontalVel.x;
+            playerState.velocity.z = newHorizontalVel.y;
+        }
+        //WALL RUN
+        else if (!playerState.isGrounded && playerState.canWallrun)
+        {
+            //PROJECT VELOCITY VECTOR ONTO CONTACT PLANE
+            Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
+            Vector2 projectedWish = wishDir2D - Vector2.Dot(wishDir2D,  wallNorm) * wallNorm;
+            Vector2 wishVel = projectedWish.normalized * maxVelocity;
+            
+            //APPLY VELOCITY
+            playerState.velocity.x = wishVel.x;
+            playerState.velocity.z = wishVel.y;
+
+            if (!playerState.startedWallrun)
+            {
+                _wallrunGraceTimer = wallrunGraceTime;
+                playerState.startedWallrun = true;
+            }
+        }
+        // AIR STRAFING
+        else
+        {
+            float wishSpeed = input != Vector2.zero ? maxVelocity : 0f; 
+            float currentSpeedInWishDir = Vector2.Dot(currentHorizontalVel, wishDir2D);
+            float addSpeed = wishSpeed - currentSpeedInWishDir;
+            
+            if (addSpeed > 0f)
+            {
+                float accelAmount = strafeAcceleration * Time.fixedDeltaTime;
+                accelAmount = Mathf.Min(accelAmount, addSpeed);
+                playerState.velocity.x += wishDir.x * accelAmount;
+                playerState.velocity.z += wishDir.z * accelAmount;
+            }
+        }
+    }
+}
