@@ -64,6 +64,22 @@ public class EquipmentManager : MonoBehaviour
         }
     }
 
+    public bool GetItemInGearSlot(GearType gearType, out Item item)
+    {
+        item = null;
+        foreach (var layer in _itemLayerManagers)
+        {
+            if (layer is Equipment.GearInventory.GearLayer gearLayer)
+            {
+                if (gearLayer.GetItemInSlot(gearType, out item))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public void ShowTooltip(Item item)
     {
         tooltip.SetTitle(item.GetItemName());

@@ -82,6 +82,11 @@ namespace Equipment.GearInventory
             return _repository.TryGetItemAt(slotType, out item);
         }
 
+        public bool GetItemInSlot(GearType gearType, out Item item)
+        {
+            return _repository.TryGetItemAt(gearType, out item);
+        }
+
         public bool TryPlaceItemAtScreenPosition(Item item, Vector2 itemTopLeftScreenPosition, Vector2 mouseScreenPosition, Camera camera)
         {
             var slotType = GetSlotByScreenPosition(mouseScreenPosition, camera);

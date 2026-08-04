@@ -1,4 +1,5 @@
 using System;
+using Character.Combat;
 using Equipment;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -42,6 +43,25 @@ public class ItemPlacer : MonoBehaviour
         item.SetDescription(description);
         item.SetSprite(sprite);
         item.SetDimensions(width, height);
+        WeaponStats weapon = go.AddComponent<WeaponStats>();
+        if (width == 1 && height == 1)
+        {
+            weapon.BaseDamage = 50;
+            weapon.DamageType = TypeOfDamage.MELEE;
+            item.ResetGearTypes();
+            item.AddGearType(GearType.LEFTHAND);
+            item.AddGearType(GearType.RIGHTHAND);
+        }
+
+        if (width == 1 && height == 2)
+        {
+            weapon.BaseDamage = 15;
+            weapon.DamageType = TypeOfDamage.RANGED;
+            weapon.Range = 50f; // Domyślnie było 2 metry!
+            item.ResetGearTypes();
+            item.AddGearType(GearType.LEFTHAND);
+            item.AddGearType(GearType.RIGHTHAND);
+        }
         
         EquipmentManager.Instance.PutItemInInventory(item);
         Debug.Log($"Item {width}x{height} was equipped");

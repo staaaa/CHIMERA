@@ -9,6 +9,7 @@ public class DialogManager : MonoBehaviour
 
     [SerializeField] private TextMeshProUGUI text;
     [SerializeField] private GameObject dialogBox;
+    [SerializeField] private PlayerStateMachine stateMachine;
 
     private Dialog _currentDialog;
     private Coroutine _typingCoroutine;
@@ -31,6 +32,9 @@ public class DialogManager : MonoBehaviour
     {
         _currentDialog = dialog;
         dialogBox.SetActive(true);
+        stateMachine.ChangeState(PlayerMovementState.InDialog);
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
         ShowNextLine();
     }
 
@@ -48,13 +52,23 @@ public class DialogManager : MonoBehaviour
 
         if (line == null)
         {
-            dialogBox.SetActive(false);
-            _currentDialog = null;
+            CloseDialog();
             return;
         }
 
         _currentFullLine = line;
         _typingCoroutine = StartCoroutine(TypeLine(line));
+    }
+
+    private void CloseDialog()
+    {
+        dialogBox.SetActive(false);
+        _currentDialog = null;
+        
+        // Restore previous movement state
+        stateMachine.ChangeState(stateMachine.GetPreviousState());
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
     }
 
     private IEnumerator TypeLine(string line)

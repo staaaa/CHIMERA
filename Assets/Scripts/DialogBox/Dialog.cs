@@ -15,22 +15,19 @@ namespace DialogBox
         
         [SerializeField] private TextAsset json;
 
-        private List<string> lines;
-        private int currentLine = 0;
-        private int currentChar = 0;
+        private List<string> _lines;
+        private int _currentLine = 0;
 
         private void Awake()
         {
             DialogData data = JsonUtility.FromJson<DialogData>(json.text);
-            lines = data.lines;
+            _lines = data.lines;
         }
 
         public string GetNextLine()
         {
-            if (currentLine >= lines.Count) return null;
-
-            currentChar = 0;
-            return lines[currentLine++];
+            if (_currentLine >= _lines.Count) return null;
+            return _lines[_currentLine++];
         }
     }
 }

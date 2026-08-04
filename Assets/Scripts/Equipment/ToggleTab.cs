@@ -9,6 +9,7 @@ namespace Equipment
         [SerializeField] private GameObject dropShadow;
         [SerializeField] private GameObject inventoryPanel;
         [SerializeField] private InputActionReference openEq;
+        [SerializeField] private PlayerStateMachine stateMachine;
 
         void Start()
         {
@@ -30,8 +31,24 @@ namespace Equipment
         
         void OpenEquipment(InputAction.CallbackContext context)
         {
-            inventoryPanel.SetActive(!inventoryPanel.activeSelf);
-            dropShadow.SetActive(!dropShadow.activeSelf);
+            bool isOpening = !inventoryPanel.activeSelf;
+            
+            inventoryPanel.SetActive(isOpening);
+            dropShadow.SetActive(isOpening);
+            
+            if (isOpening)
+            {
+                stateMachine.ChangeState(PlayerMovementState.InEquipment);
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            else
+            {
+                // Restore to the previous movement state before equipment was opened
+                stateMachine.ChangeState(stateMachine.GetPreviousState());
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
         }
     }
 }

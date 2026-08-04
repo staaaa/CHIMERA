@@ -4,25 +4,23 @@ using UnityEngine;
 
 public class PlayerState : ScriptableObject
 {
+    [Header("State Machine")]
+    public PlayerStateMachine stateMachine;
+    
     public void ResetState()
     {
-        isGrounded = false;
-        wallJumped = false;
         velocity = Vector3.zero;
         rotationVelocity = Vector2.zero;
         rotation = Vector2.zero;
         maxJumps = 0;
         jumpsToConsume = 0;
-        canWallrun = false;
         currentWallrunNormalVector =  Vector3.zero;
         lastWallrunedWall = null;
-        startedWallrun = false;
+        
+        if (stateMachine != null)
+            stateMachine.ResetToDefault();
     }
     
-    public bool isGrounded;
-    public bool canWallrun;
-    public bool startedWallrun;
-    public bool wallJumped;
     public Vector3 velocity;
     
     //current player rotation, x is player capsule rotation, y is camera vertical rotation

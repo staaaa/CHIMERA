@@ -25,6 +25,7 @@ public class CharacterController : MonoBehaviour
 
     [Header("Gameobject references")]
     [SerializeField] private PlayerState playerState;
+    [SerializeField] private PlayerStateMachine stateMachine;
     [SerializeField] private Camera _camera;
     [SerializeField] private GroundChecker _groundChecker;
     
@@ -50,11 +51,35 @@ public class CharacterController : MonoBehaviour
         _rb.maxLinearVelocity = 1000f;
     }
 
-    private void OnEnable() => _actions.MovementController.Enable();
-    private void OnDisable() => _actions.MovementController.Disable();
+    private void OnEnable()
+    {
+        _actions.MovementController.Enable();
+        stateMachine.OnStateChanged += HandleStateChanged;
+    }
+
+    private void OnDisable()
+    {
+        _actions.MovementController.Disable();
+        stateMachine.OnStateChanged -= HandleStateChanged;
+    }
+
+    private void HandleStateChanged(PlayerMovementState previousState, PlayerMovementState newState)
+    {
+        if (newState == PlayerMovementState.Wallrunning)
+        {
+            _wallrunGraceTimer = wallrunGraceTime;
+        }
+    }
 
     private void Update()
     {
+        // Block input when in UI state
+        if (stateMachine.IsInUIState())
+        {
+            input = Vector2.zero;
+            return;
+        }
+        
         input = _actions.MovementController.Move.ReadValue<Vector2>();
         
         bool isJumpPressed = _actions.MovementController.Jump.ReadValue<float>() > 0.5f;
@@ -69,6 +94,9 @@ public class CharacterController : MonoBehaviour
 
     private void FixedUpdate()
     {
+        // Don't process physics movement when in UI state
+        if (stateMachine.IsInUIState()) return;
+        
         playerState.velocity = _rb.linearVelocity;
         HandleVerticalMovement();
         HandleHorizontalMovement();
@@ -77,10 +105,12 @@ public class CharacterController : MonoBehaviour
 
     private void HandleVerticalMovement()
     {
+        var state = stateMachine.GetState();
+        
         // GRAVITY
-        if (!playerState.isGrounded)
+        if (state != PlayerMovementState.Grounded)
         {
-            if (playerState.startedWallrun && _wallrunGraceTimer > 0)
+            if (state == PlayerMovementState.Wallrunning && _wallrunGraceTimer > 0)
             {
                 playerState.velocity.y = 0f;
             }
@@ -102,7 +132,7 @@ public class CharacterController : MonoBehaviour
         // JUMPING
         if (playerState.jumpsToConsume > 0 && _jumpBufferTimer > 0f)
         {
-            if (playerState.startedWallrun)
+            if (state == PlayerMovementState.Wallrunning)
             {
                 Debug.Log("wallrun jump");
                 playerState.velocity.y = wallrunJumpBoost;
@@ -110,15 +140,14 @@ public class CharacterController : MonoBehaviour
                 playerState.velocity.x = wallNorm.x * jumpForce;
                 playerState.velocity.z = wallNorm.y * jumpForce;
 
-                playerState.wallJumped = true;
-                playerState.startedWallrun = false;
-                playerState.canWallrun = false;
+                stateMachine.ChangeState(PlayerMovementState.WallJumped);
                 _wallrunGraceTimer = 0f;
             }
             else
             {
                 Debug.Log("normal jump");
                 playerState.velocity.y = jumpForce;
+                stateMachine.ChangeState(PlayerMovementState.Airborne);
             }
             
             _jumpBufferTimer = 0f; 
@@ -142,7 +171,9 @@ public class CharacterController : MonoBehaviour
 
         Vector2 currentHorizontalVel = new Vector2(playerState.velocity.x, playerState.velocity.z);
         
-        if (playerState.isGrounded)
+        var state = stateMachine.GetState();
+        
+        if (state == PlayerMovementState.Grounded)
         {
             float currentAccel = (input != Vector2.zero) ? moveAcceleration : moveDeceleration;
             Vector2 targetHorizontalVel = wishDir2D * maxVelocity;
@@ -167,7 +198,7 @@ public class CharacterController : MonoBehaviour
             playerState.velocity.z = newHorizontalVel.y;
         }
         //WALL RUN
-        else if (!playerState.isGrounded && playerState.canWallrun)
+        else if (state == PlayerMovementState.Wallrunning)
         {
             //PROJECT VELOCITY VECTOR ONTO CONTACT PLANE
             Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
@@ -177,14 +208,8 @@ public class CharacterController : MonoBehaviour
             //APPLY VELOCITY
             playerState.velocity.x = wishVel.x;
             playerState.velocity.z = wishVel.y;
-
-            if (!playerState.startedWallrun)
-            {
-                _wallrunGraceTimer = wallrunGraceTime;
-                playerState.startedWallrun = true;
-            }
         }
-        // AIR STRAFING
+        // AIR STRAFING (Airborne or WallJumped)
         else
         {
             float wishSpeed = input != Vector2.zero ? maxVelocity : 0f; 

@@ -9,6 +9,7 @@ public class CameraController : MonoBehaviour
     
     [Tooltip("Player state")] 
     [SerializeField] private PlayerState playerState;
+    [SerializeField] private PlayerStateMachine stateMachine;
     
     [Tooltip("Camera")] 
     [SerializeField] private Transform cameraHolder;
@@ -37,6 +38,10 @@ public class CameraController : MonoBehaviour
     void LateUpdate()
     {
         transform.position = cameraHolder.position;
+        
+        // Block camera rotation when in UI state
+        if (stateMachine.IsInUIState()) return;
+        
         Vector2 lookInput = _actions.MovementController.Look.ReadValue<Vector2>();
         
         playerState.rotation.x += lookInput.x * sensitivity.x;

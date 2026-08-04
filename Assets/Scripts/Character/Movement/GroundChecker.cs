@@ -4,6 +4,7 @@ using UnityEngine;
 public class GroundChecker : MonoBehaviour
 {
     [SerializeField] private PlayerState playerState;
+    [SerializeField] private PlayerStateMachine stateMachine;
     [SerializeField] private float jumpCooldown = 0.1f;
     
     private BoxCollider _boxCollider;
@@ -26,22 +27,27 @@ public class GroundChecker : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (stateMachine.IsInUIState()) return;
+        
         if (other.CompareTag("Floor"))
         {
             if (_jumpCooldownTimer > 0f) return;
-            playerState.isGrounded = true;
-            playerState.startedWallrun = false;
+            stateMachine.ChangeState(PlayerMovementState.Grounded);
             playerState.lastWallrunedWall = null;
             playerState.jumpsToConsume = playerState.maxJumps;
-            playerState.wallJumped = false;
         }
     }
 
     private void OnTriggerExit(Collider other)
     {
+        if (stateMachine.IsInUIState()) return;
+        
         if (other.CompareTag("Floor"))
         {
-            playerState.isGrounded = false;
+            if (stateMachine.GetState() == PlayerMovementState.Grounded)
+            {
+                stateMachine.ChangeState(PlayerMovementState.Airborne);
+            }
         }
     }
 }

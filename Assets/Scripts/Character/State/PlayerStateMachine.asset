@@ -9,9 +9,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 10336b23a74ac0542b671da238233a6f, type: 3}
-  m_Name: PlayerState
-  m_EditorClassIdentifier: Assembly-CSharp::PlayerState
-  isGrounded: 0
-  isJumping: 0
-  velocity: {x: 0, y: 0, z: 0}
+  m_Script: {fileID: 11500000, guid: 48fdcb62bed10464687909bed805c28c, type: 3}
+  m_Name: PlayerStateMachine
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerStateMachine
+  currentState: 0
