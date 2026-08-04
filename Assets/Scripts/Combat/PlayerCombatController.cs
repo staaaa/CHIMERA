@@ -17,6 +17,10 @@ namespace Character.Combat
         [SerializeField] private LayerMask attackHitMask = ~0; // Default to everything
         [SerializeField] private PlayerStateMachine stateMachine;
 
+        [Header("VFX")]
+        [SerializeField] private GameObject bareFistVFXPrefab;
+        [SerializeField] private Transform vfxCanvasTransform;
+
         private EntityStats _stats;
         
         private float _leftHandCooldownTime;
@@ -64,6 +68,7 @@ namespace Character.Combat
 
         private void ExecuteAttack(GearType handSlot, ref float cooldownTimer)
         {
+            bool isLeftHand = handSlot == GearType.LEFTHAND;
             WeaponStats weapon = null;
             
             if (EquipmentManager.Instance != null && EquipmentManager.Instance.GetItemInGearSlot(handSlot, out Item item))
@@ -97,7 +102,20 @@ namespace Character.Combat
                 float bareFistsRange = 1.5f;
 
                 AttackResolver.ResolveMeleeAttack(meleeOrigin, transform.root, bareFistsHitbox, bareFistsRange, finalDmg, attackHitMask);
+                SpawnVFX(bareFistVFXPrefab, isLeftHand);
+            }
+        }
+
+        private void SpawnVFX(GameObject vfxPrefab, bool mirror)
+        {
+            if (vfxPrefab == null || vfxCanvasTransform == null) return;
+            var instance = Instantiate(vfxPrefab, vfxCanvasTransform);
+            var vfx = instance.GetComponent<AttackVFX>();
+            if (vfx != null)
+            {
+                vfx.Init(mirror);
             }
         }
     }
 }
+

@@ -1140,6 +1140,8 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 4294967295
   stateMachine: {fileID: 11400000, guid: 4bd3fc11344b5463ebc657ef9e4b0f67, type: 2}
+  bareFistVFXPrefab: {fileID: 7954894121083508748, guid: 4fcdbd587610ed5498e9673a8cea7464, type: 3}
+  vfxCanvasTransform: {fileID: 1899611746}
 --- !u!114 &418098148
 MonoBehaviour:
   m_ObjectHideFlags: 0
