@@ -8,6 +8,9 @@ namespace Character.Combat
         // Tracks temporary gizmos for drawing (only used for debug)
         public static List<GizmoData> debugGizmos = new List<GizmoData>();
 
+        // Room bounds and other triggers must not stop an attack
+        private const QueryTriggerInteraction Triggers = QueryTriggerInteraction.Ignore;
+
         public struct GizmoData
         {
             public float expireTime;
@@ -26,7 +29,7 @@ namespace Character.Combat
             Quaternion rotation = originTransform.rotation;
 
             // Draw Debug Gizmo
-            debugGizmos.Add(new GizmoData
+            AddDebugGizmo(new GizmoData
             {
                 expireTime = Time.time + 1f,
                 type = TypeOfDamage.MELEE,
@@ -35,14 +38,16 @@ namespace Character.Combat
                 boxRotation = rotation
             });
 
-            Collider[] hits = Physics.OverlapBox(center, halfExtents, rotation, hitMask);
+            Collider[] hits = Physics.OverlapBox(center, halfExtents, rotation, hitMask, Triggers);
+            HashSet<IDamagable> alreadyHit = new HashSet<IDamagable>();
             foreach (Collider hit in hits)
             {
                 // Prevent hitting ourselves
-                if (hit.transform.root == attackerRoot) continue;
+                if (hit.transform.IsChildOf(attackerRoot)) continue;
 
                 IDamagable damagable = hit.GetComponentInParent<IDamagable>();
-                if (damagable != null)
+                // One attack hits a target once, no matter how many colliders it has
+                if (damagable != null && alreadyHit.Add(damagable))
                 {
                     damagable.TakeDamage(damage, TypeOfDamage.MELEE);
                 }
@@ -55,7 +60,7 @@ namespace Character.Combat
             Vector3 endPos = startPos + direction.normalized * range;
 
             // Draw Debug Gizmo
-            debugGizmos.Add(new GizmoData
+            AddDebugGizmo(new GizmoData
             {
                 expireTime = Time.time + 1f,
                 type = TypeOfDamage.RANGED,
@@ -63,10 +68,10 @@ namespace Character.Combat
                 end = endPos
             });
 
-            if (Physics.Raycast(startPos, direction, out RaycastHit hit, range, hitMask))
+            if (Physics.Raycast(startPos, direction, out RaycastHit hit, range, hitMask, Triggers))
             {
                 // Prevent hitting ourselves
-                if (hit.transform.root == attackerRoot) return;
+                if (hit.transform.IsChildOf(attackerRoot)) return;
 
                 IDamagable damagable = hit.collider.GetComponentInParent<IDamagable>();
                 if (damagable != null)
@@ -74,6 +79,14 @@ namespace Character.Combat
                     damagable.TakeDamage(damage, TypeOfDamage.RANGED);
                 }
             }
+        }
+
+        [System.Diagnostics.Conditional("UNITY_EDITOR")]
+        private static void AddDebugGizmo(GizmoData gizmo)
+        {
+            // Drawing removes expired gizmos too, but it does not run when gizmos are turned off
+            debugGizmos.RemoveAll(g => Time.time > g.expireTime);
+            debugGizmos.Add(gizmo);
         }
     }
 

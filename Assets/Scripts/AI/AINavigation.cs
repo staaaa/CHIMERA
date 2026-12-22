@@ -21,11 +21,17 @@ public class AINavigation : MonoBehaviour
     void Start()
     {
         agent = GetComponent<NavMeshAgent>();
+        if (player == null)
+        {
+            var character = FindFirstObjectByType<CharacterController>();
+            if (character != null) player = character.transform;
+        }
         GoToNextPatrolPoint();
     }
 
     void Update()
     {
+        if (player == null) return;
         bool canSeeNow = CanSeePlayer();
 
         if (canSeeNow)
@@ -98,7 +104,8 @@ public class AINavigation : MonoBehaviour
         Vector3 dirToPlayer = (player.position - eyePos).normalized;
         float dist = Vector3.Distance(eyePos, player.position);
 
-        if (Physics.Raycast(eyePos, dirToPlayer, out RaycastHit hit, dist + 0.5f))
+        if (Physics.Raycast(eyePos, dirToPlayer, out RaycastHit hit, dist + 0.5f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             return hit.transform == player || hit.transform.IsChildOf(player);
         }
@@ -107,7 +114,7 @@ public class AINavigation : MonoBehaviour
 
     void GoToNextPatrolPoint()
     {
-        if (patrolPoints.Length == 0) return;
+        if (patrolPoints == null || patrolPoints.Length == 0) return;
         agent.SetDestination(patrolPoints[_currentPatrolIndex].position);
         _currentPatrolIndex = (_currentPatrolIndex + 1) % patrolPoints.Length;
     }

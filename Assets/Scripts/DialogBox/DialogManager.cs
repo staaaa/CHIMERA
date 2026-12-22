@@ -30,16 +30,19 @@ public class DialogManager : MonoBehaviour
 
     public void SetCurrentDialog(Dialog dialog)
     {
+        if (_currentDialog != null || stateMachine.IsInUIState()) return;
+
         _currentDialog = dialog;
+        _currentDialog.Restart();
         dialogBox.SetActive(true);
-        stateMachine.ChangeState(PlayerMovementState.InDialog);
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
+        stateMachine.OpenWindow(PlayerMovementState.InDialog);
         ShowNextLine();
     }
 
     public void ShowNextLine()
     {
+        if (_currentDialog == null) return;
+
         if (_isTyping)
         {
             StopCoroutine(_typingCoroutine);
@@ -65,10 +68,7 @@ public class DialogManager : MonoBehaviour
         dialogBox.SetActive(false);
         _currentDialog = null;
         
-        // Restore previous movement state
-        stateMachine.ChangeState(stateMachine.GetPreviousState());
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        stateMachine.CloseWindow(PlayerMovementState.InDialog);
     }
 
     private IEnumerator TypeLine(string line)

@@ -4,5 +4,6 @@ namespace Character.Combat
     {
         MELEE = 1,
         RANGED = 2,
+        EXPLOSION = 3,
     }
 }

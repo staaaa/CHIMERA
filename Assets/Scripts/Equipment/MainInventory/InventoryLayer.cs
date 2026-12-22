@@ -46,6 +46,14 @@ public class InventoryLayer : MonoBehaviour, IItemLayerManager
 
     void Start()
     {
+        EnsureInitialized();
+    }
+
+    // Items can be added before the panel is opened for the first time, so before Start
+    private void EnsureInitialized()
+    {
+        if (_repository != null) return;
+
         _repository = new GridItemRepository(numOfCols, numOfRows);
 
         Vector2 gridSize = new Vector2(numOfCols * EquipmentManager.CellSize,
@@ -91,6 +99,7 @@ public class InventoryLayer : MonoBehaviour, IItemLayerManager
 
     public void PutItemIntoLayer(Item item)
     {
+        EnsureInitialized();
         if (_repository.TryAdd(item))
         {
             SpawnView(item);
