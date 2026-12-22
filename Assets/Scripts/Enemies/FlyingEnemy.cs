@@ -13,6 +13,7 @@ namespace Enemies
         private const float Skin = 0.05f;
         private const float RepathInterval = 0.3f;
         private const float PathHeight = 2f;
+        private const float MaxTurn = 50f;
 
         [SerializeField] private float acceleration = 30f;
         [Tooltip("Flying enemies push each other away when they are closer than this.")]
@@ -38,10 +39,24 @@ namespace Enemies
         }
 
         private void OnEnable() => Flock.Add(this);
-        private void OnDisable() => Flock.Remove(this);
 
-        protected void FlyTowards(Vector3 target)
+        protected override void OnDisable()
         {
+            base.OnDisable();
+            Flock.Remove(this);
+        }
+
+        /// <summary>Flies to a place around the player, along the circle and not through its middle.</summary>
+        protected void CirclePlayer(float angle, float distance, float height)
+        {
+            float current = EnemySquad.AngleAround(Player.position, transform.position);
+            float turn = Mathf.Clamp(Mathf.DeltaAngle(current, angle), -MaxTurn, MaxTurn);
+            FlyTowards(Player.position + EnemySquad.Direction(current + turn) * distance + Vector3.up * height);
+        }
+
+        protected void FlyTowards(Vector3 target, float speedMultiplier = 1f)
+        {
+            float speed = moveSpeed * speedMultiplier;
             if (Time.time >= _nextRepathTime)
             {
                 _nextRepathTime = Time.time + RepathInterval;
@@ -50,8 +65,8 @@ namespace Enemies
 
             Vector3 toTarget = (_hasDetour ? _detour : target) - transform.position;
             // Slows down close to the target instead of circling around it
-            Vector3 wanted = Vector3.ClampMagnitude(toTarget * 4f, moveSpeed) + GetSeparation() * moveSpeed;
-            Fly(Vector3.ClampMagnitude(wanted, moveSpeed));
+            Vector3 wanted = Vector3.ClampMagnitude(toTarget * 4f, speed) + GetSeparation() * moveSpeed;
+            Fly(Vector3.ClampMagnitude(wanted, speed));
         }
 
         private void Fly(Vector3 wantedVelocity)
