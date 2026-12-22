@@ -939,7 +939,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 24045c5ff2f4a674f9f560419e1f46e2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CameraController
-  sensitivity: {x: 0.2, y: 0.2}
+  sensitivity: {x: 0.1, y: 0.1}
   acceleration: {x: 1, y: 1}
   playerState: {fileID: 11400000, guid: 85d19194c478d0442bd58cee5e8edac1, type: 2}
   stateMachine: {fileID: 11400000, guid: 4bd3fc11344b5463ebc657ef9e4b0f67, type: 2}
