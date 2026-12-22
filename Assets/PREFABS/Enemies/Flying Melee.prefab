@@ -140,9 +140,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9584818a94d070c45b93ccb24e03f105, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Enemies.FlyingMeleeEnemy
-  moveSpeed: 14
+  moveSpeed: 7
   turnSpeed: 720
-  acceleration: 30
+  acceleration: 15
   separationDistance: 2
   attackDistance: 2
 --- !u!1 &1117743710389199932
