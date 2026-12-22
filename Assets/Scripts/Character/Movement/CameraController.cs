@@ -44,8 +44,8 @@ public class CameraController : MonoBehaviour
         
         Vector2 lookInput = _actions.MovementController.Look.ReadValue<Vector2>();
         
-        playerState.rotation.x += lookInput.x * sensitivity.x;
-        playerState.rotation.y += lookInput.y * sensitivity.y; 
+        playerState.rotation.x += lookInput.x * sensitivity.x * GameSettings.MouseSensitivity;
+        playerState.rotation.y += lookInput.y * sensitivity.y * GameSettings.MouseSensitivity;
 
         playerState.rotation.y = Mathf.Clamp(playerState.rotation.y, -90f, 90f);
         transform.localEulerAngles = new Vector3(-playerState.rotation.y, playerState.rotation.x, 0);
