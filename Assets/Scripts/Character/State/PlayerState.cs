@@ -14,8 +14,7 @@ public class PlayerState : ScriptableObject
         rotation = Vector2.zero;
         maxJumps = 0;
         jumpsToConsume = 0;
-        currentWallrunNormalVector =  Vector3.zero;
-        lastWallrunedWall = null;
+        LastWall = null;
         
         if (stateMachine != null)
             stateMachine.ResetToDefault();
@@ -31,6 +30,6 @@ public class PlayerState : ScriptableObject
     public float maxJumps;
     public float jumpsToConsume;
 
-    public Vector3 currentWallrunNormalVector;
-    public GameObject lastWallrunedWall;
+    /// <summary>The wall of the current or last wallrun, it can't be used again before touching the floor.</summary>
+    public WallSurface? LastWall { get; set; }
 }

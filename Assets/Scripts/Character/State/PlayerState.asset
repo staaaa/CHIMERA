@@ -18,5 +18,3 @@ MonoBehaviour:
   rotationVelocity: {x: 0, y: 0}
   maxJumps: 0
   jumpsToConsume: 0
-  currentWallrunNormalVector: {x: 0, y: 0, z: 0}
-  lastWallrunedWall: {fileID: 0}

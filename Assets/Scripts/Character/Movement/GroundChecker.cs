@@ -35,7 +35,7 @@ public class GroundChecker : MonoBehaviour
         if (_jumpCooldownTimer > 0f) return;
         
         stateMachine.ChangeState(PlayerMovementState.Grounded);
-        playerState.lastWallrunedWall = null;
+        playerState.LastWall = null;
         playerState.jumpsToConsume = playerState.maxJumps;
     }
 }

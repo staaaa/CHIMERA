@@ -294,7 +294,10 @@ MonoBehaviour:
   gravityStrength: 10
   jumpForce: 20
   strafeAcceleration: 80
-  wallrunGraceTime: 0.5
+  wallrunDuration: 1.5
+  wallrunMinSpeed: 10
+  wallrunMaxRise: 4
+  wallrunEndGravity: 20
   wallrunJumpBoost: 30
   playerState: {fileID: 11400000, guid: 85d19194c478d0442bd58cee5e8edac1, type: 2}
   _camera: {fileID: 0}
