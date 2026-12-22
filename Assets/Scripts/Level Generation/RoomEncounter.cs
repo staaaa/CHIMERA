@@ -22,6 +22,8 @@ namespace Level_Generation
         private bool _isSafe;
 
         public EncounterState State { get; private set; } = EncounterState.Waiting;
+        /// <summary>Lets the enemies of this room act together.</summary>
+        public EnemySquad Squad { get; } = new EnemySquad();
         public int AliveCount => _alive.Count;
         public IReadOnlyList<EnemyBase> Alive => _alive;
 

@@ -60,6 +60,7 @@ namespace LevelTools
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                 create().Save();
             }
+            LampPlacer.AddMissing();
             AssetDatabase.SaveAssets();
             Debug.Log("[TOOL] Rooms and transitions rebuilt");
         }

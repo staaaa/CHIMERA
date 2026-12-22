@@ -20,6 +20,8 @@ using UnityEngine.AI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
 
@@ -34,6 +36,7 @@ namespace Checks
     {
         private const string RunningKey = "CHIMERA.PlayChecks";
         private const float Step = 0.02f;
+        private const float RunSpeed = 15f;
 
         private static int _failed;
         private static bool _expectErrors;
@@ -103,8 +106,12 @@ namespace Checks
                 ("corridors", CheckWalkingCorridors),
                 ("enemies", CheckEnemies),
                 ("speed", CheckFastPlayer),
+                ("squad", CheckSquad),
                 ("arena", CheckArenas),
-                ("floors", CheckFloors)
+                ("light", CheckLight),
+                ("floors", CheckFloors),
+                // Leaves the game scene, so it has to be the last one
+                ("menu", CheckMenu)
             };
             string[] arguments = Environment.GetCommandLineArgs();
             int index = Array.IndexOf(arguments, "-checks");
@@ -315,7 +322,7 @@ namespace Checks
             Hold(Key.W);
             yield return Frames(60);
             float speed = HorizontalSpeed;
-            Expect(Mathf.Abs(speed - 30f) < 1f, $"run speed {speed:F1}");
+            Expect(Mathf.Abs(speed - RunSpeed) < 1f, $"run speed {speed:F1}");
             _machine.OpenWindow(PlayerMovementState.InEquipment);
             yield return Frames(60);
             Expect(HorizontalSpeed < 0.5f, $"the player stops when a window is open, speed {HorizontalSpeed:F1}");
@@ -356,7 +363,7 @@ namespace Checks
                 LookAlong(Vector3.right);
                 Hold(Key.W);
                 yield return Frames(57);
-                Expect(Mathf.Abs(HorizontalSpeed - 30f * expected) < 1f, $"run speed with perks {HorizontalSpeed:F1}");
+                Expect(Mathf.Abs(HorizontalSpeed - RunSpeed * expected) < 1f, $"run speed with perks {HorizontalSpeed:F1}");
                 yield return Place(center + new Vector3(-20f, 0f, -8f));
                 float higher = 0f;
                 yield return MeasureJump(v => higher = v);
@@ -451,10 +458,10 @@ namespace Checks
                 grounded &= _machine.GetMovementState() == PlayerMovementState.Grounded;
                 if (i > 100) slowest = Mathf.Min(slowest, HorizontalSpeed);
             }
-            Expect(grounded && slowest > 20f, $"walking along the wall keeps the player on the ground, speed {slowest:F1}");
+            Expect(grounded && slowest > RunSpeed * 0.65f, $"walking along the wall keeps the player on the ground, speed {slowest:F1}");
 
             // A full wallrun
-            Vector3 runStart = origin + new Vector3(-0.5f, 0f, -150f);
+            Vector3 runStart = origin + new Vector3(2.5f, 0f, -150f);
             yield return JumpAtWall(runStart, 25f, 33);
             for (int i = 0; i < 40 && !IsWallrunning; i++) yield return null;
             Expect(IsWallrunning, "a jump along the wall starts a wallrun");
@@ -468,7 +475,7 @@ namespace Checks
                 slowest = Mathf.Min(slowest, HorizontalSpeed);
                 yield return null;
             }
-            Expect(time * Step > 0.8f && time * Step < 1.6f && slowest > 20f,
+            Expect(time * Step > 0.8f && time * Step < 1.6f && slowest > RunSpeed * 0.65f,
                 $"wallrun: {time * Step:F2} s, {_player.transform.position.z - from.z:F0} m, slowest {slowest:F1} m/s, height {from.y:F1} -> {highest:F1} -> {_player.transform.position.y:F1}");
             bool again = false;
             for (int i = 0; i < 100 && _machine.GetMovementState() != PlayerMovementState.Grounded; i++)
@@ -548,7 +555,9 @@ namespace Checks
         {
             _floor.ResetFloor();
             yield return Frames(30);
-            foreach (Item old in AllItems().Where(i => i.GetComponent<WorldItem>() == null)) Object.DestroyImmediate(old.gameObject);
+            // Deleted this way they still take their cells in the inventory
+            List<Item> leftovers = AllItems().Where(i => i.GetComponent<WorldItem>() == null).ToList();
+            foreach (Item old in leftovers) Object.DestroyImmediate(old.gameObject);
             var held = _player.GetComponent<HeldItemView>();
             EquipmentManager equipment = EquipmentManager.Instance;
 
@@ -636,7 +645,7 @@ namespace Checks
 
             // Full inventory: 5x7 cells, the rifle takes two
             for (int i = 0; i < 40; i++) yield return Press(Key.Digit1);
-            Expect(AllItems().Length == 35, $"a full inventory takes no more items, {AllItems().Length}");
+            Expect(AllItems().Length == 35 - leftovers.Count, $"a full inventory takes no more items, {AllItems().Length}");
             yield return Press(Key.E);
             Expect(duck.gameObject.activeSelf && interactor.Current.Prompt.StartsWith("No space"), "an item stays on the ground when the inventory is full");
 
@@ -883,7 +892,8 @@ namespace Checks
                     yield return Place(room.transform.position + new Vector3(Random.Range(-5f, 5f), 0f, Random.Range(-12f, -5f)));
                     LookAlong(Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.forward);
                     Hold(Key.W);
-                    yield return Frames(110);
+                    // Enough to get to the wall from everywhere
+                    yield return Frames(180);
                     if (!room.ContainsPoint(_player.transform.position)) escaped++;
                 }
                 Expect(escaped == 0, $"speed x{multiplier}: went through a wall {escaped} times of 60");
@@ -903,6 +913,210 @@ namespace Checks
             Hold();
             Object.Destroy(corridor.gameObject);
             Object.Destroy(room.gameObject);
+        }
+
+        // Eight enemies start on one side of a standing player
+        private static IEnumerator CheckSquad()
+        {
+            foreach (string kind in new[] { "Chaser", "Flying Melee", "mixed" })
+            {
+                Room room = CreateRoom("Room13");
+                Vector3 center = room.transform.position + new Vector3(0f, 0f, -9f);
+                yield return Place(center);
+                _stats.IsInvulnerable = true;
+                var enemies = new List<EnemyBase>();
+                EnemyBase[] prefabs = LevelValidator.Prefabs<EnemyBase>().Where(p => kind == "mixed" || p.name == kind).ToArray();
+                for (int i = 0; i < 8; i++)
+                {
+                    EnemyBase prefab = prefabs[i % prefabs.Length];
+                    EnemyBase enemy = Object.Instantiate(prefab, center + new Vector3(i * 1.5f - 5f, prefab.IsFlying ? 4f : prefab.SpawnHeight, 18f), Quaternion.identity);
+                    enemy.Initialize(_player.transform, room);
+                    enemy.Activate();
+                    enemies.Add(enemy);
+                }
+
+                yield return Frames(300);
+                float worstGap = 0f;
+                int mostClose = 0;
+                float moved = 0f;
+                for (int i = 0; i < 10; i++)
+                {
+                    List<EnemyBase> alive = enemies.Where(e => e != null).ToList();
+                    List<float> angles = alive.Select(e => EnemySquad.AngleAround(_player.transform.position, e.transform.position)).OrderBy(a => a).ToList();
+                    float gap = angles[0] + 360f - angles[angles.Count - 1];
+                    for (int j = 1; j < angles.Count; j++) gap = Mathf.Max(gap, angles[j] - angles[j - 1]);
+                    worstGap = Mathf.Max(worstGap, gap);
+                    mostClose = Mathf.Max(mostClose, alive.Count(e => Vector3.Distance(e.transform.position, _player.transform.position) < 3f));
+                    Dictionary<EnemyBase, Vector3> before = alive.ToDictionary(e => e, e => e.transform.position);
+                    yield return Frames(25);
+                    moved += alive.Where(e => e != null).Average(e => Vector3.Distance(e.transform.position, before[e])) / 10f;
+                }
+                if (kind != "mixed")
+                {
+                    Expect(worstGap < 130f, $"{kind}: the group is around the player, biggest gap {worstGap:F0} degrees");
+                    Expect(mostClose <= EnemySquad.GetMaxAttackers(8), $"{kind}: at most {mostClose} of 8 close to the player at once");
+                }
+                Expect(moved > 0.3f, $"{kind}: enemies keep moving, {moved * 2f:F1} m/s on average");
+
+                foreach (EnemyBase enemy in enemies.Where(e => e != null)) Object.Destroy(enemy.gameObject);
+                foreach (Projectile projectile in Object.FindObjectsByType<Projectile>(FindObjectsSortMode.None)) Object.Destroy(projectile.gameObject);
+                _stats.IsInvulnerable = false;
+                Object.Destroy(room.gameObject);
+                yield return null;
+            }
+        }
+
+        private static IEnumerator CheckLight()
+        {
+            Expect(Object.FindObjectsByType<Light>(FindObjectsSortMode.None).All(l => l.type != LightType.Directional), "no light from the outside");
+            var texture = new RenderTexture(320, 180, 24);
+            var camera = new GameObject("Light camera").AddComponent<Camera>();
+            camera.CopyFrom(Camera.main);
+            camera.targetTexture = texture;
+            camera.enabled = false;
+
+            for (int round = 0; round < 3; round++)
+            {
+                if (round > 0)
+                {
+                    _floor.GoToNextFloor();
+                    yield return Frames(5);
+                }
+                foreach (MonoBehaviour area in _floor.Generator.Rooms.Cast<MonoBehaviour>().Concat(_floor.Generator.Transitions))
+                {
+                    var lights = area.GetComponent<AreaLights>();
+                    Vector3 eye = lights.Lamps[0].transform.position + Vector3.down * 1.2f;
+                    float lit = Brightness(camera, texture, eye);
+                    foreach (Light lamp in lights.Lamps) lamp.enabled = false;
+                    foreach (Transform shade in area.transform.Find("Lamps")) shade.gameObject.SetActive(false);
+                    float dark = Brightness(camera, texture, eye);
+                    foreach (Light lamp in _floor.Generator.GetComponentsInChildren<Light>()) lamp.enabled = false;
+                    float ambient = Brightness(camera, texture, eye);
+                    foreach (Light lamp in _floor.Generator.GetComponentsInChildren<Light>(true)) lamp.enabled = true;
+                    foreach (Transform shade in area.transform.Find("Lamps")) shade.gameObject.SetActive(true);
+                    // Open doors show lit neighbours, so a small difference is fine
+                    if (dark > ambient + 0.03f || lit < ambient * 1.5f)
+                        Fail($"{area.name}: brightness {lit:F3}, with own lamps off {dark:F3}, with all lamps off {ambient:F3}");
+                }
+            }
+            Expect(true, "every room and corridor is lit only by its own lamps");
+            Object.Destroy(camera.gameObject);
+            Object.Destroy(texture);
+
+            foreach (Room prefab in LevelValidator.Prefabs<Room>())
+            {
+                Room room = CreateRoom(prefab.name);
+                foreach (Wall wall in room.Walls) wall.SetOpen(false);
+                var lights = room.GetComponent<AreaLights>();
+                lights.Separate(20);
+                yield return Place(SpawnPointPlacer.GetDoorFloor(room.Walls[0].GetConnector()));
+                LookAlong(room.Bounds.bounds.center - _player.transform.position);
+                yield return Frames(4);
+                yield return SavePicture($"light {prefab.name}");
+                Object.Destroy(room.gameObject);
+                yield return null;
+            }
+            yield return SavePictureOfCorridors();
+        }
+
+        private static IEnumerator SavePictureOfCorridors()
+        {
+            foreach (Transition prefab in LevelValidator.Prefabs<Transition>())
+            {
+                _nextRoomX += 100f;
+                Transition corridor = Object.Instantiate(prefab, new Vector3(_nextRoomX, 0f, 0f), Quaternion.identity);
+                corridor.GetComponent<AreaLights>().Separate(20);
+                Physics.SyncTransforms();
+                yield return Place(corridor.EntryDoor.transform.position - corridor.EntryDoor.transform.forward * 0.7f + Vector3.down * 1.5f);
+                LookAlong(-corridor.EntryDoor.transform.forward);
+                yield return Frames(4);
+                yield return SavePicture($"light {prefab.name}");
+                Object.Destroy(corridor.gameObject);
+                yield return null;
+            }
+        }
+
+        // Average of four directions and the floor
+        private static float Brightness(Camera camera, RenderTexture texture, Vector3 eye)
+        {
+            var picture = new Texture2D(texture.width, texture.height, TextureFormat.RGB24, false);
+            float sum = 0f;
+            foreach (Quaternion rotation in new[] { Quaternion.Euler(15f, 0f, 0f), Quaternion.Euler(15f, 90f, 0f), Quaternion.Euler(15f, 180f, 0f),
+                         Quaternion.Euler(15f, 270f, 0f), Quaternion.Euler(90f, 0f, 0f) })
+            {
+                camera.transform.SetPositionAndRotation(eye, rotation);
+                camera.Render();
+                RenderTexture.active = texture;
+                picture.ReadPixels(new Rect(0f, 0f, texture.width, texture.height), 0, 0);
+                RenderTexture.active = null;
+                sum += picture.GetPixels32().Average(p => (p.r + p.g + p.b) / 765f);
+            }
+            Object.Destroy(picture);
+            return sum / 5f;
+        }
+
+        private static IEnumerator CheckMenu()
+        {
+            bool hadSetting = PlayerPrefs.HasKey(GameSettings.SensitivityKey);
+            float oldSetting = GameSettings.MouseSensitivity;
+            // The current host disappears together with the scene
+            _host = new GameObject("Checks").AddComponent<SpawnPoint>();
+            Object.DontDestroyOnLoad(_host.gameObject);
+            bool isDone = false;
+            _host.StartCoroutine(Guard(PlayMenu(() => isDone = true)));
+            for (int i = 0; i < 600 && !isDone; i++) yield return null;
+            // Not reached, this coroutine ends with the scene
+            yield break;
+
+            IEnumerator PlayMenu(Action finish)
+            {
+                SceneManager.LoadScene(0);
+                yield return Frames(5);
+                Expect(SceneManager.GetActiveScene().name == "MainMenu", "the menu is the first scene");
+                Expect(Cursor.visible && Cursor.lockState == CursorLockMode.None, "the cursor is visible in the menu");
+                yield return SaveMenuPicture("menu main");
+
+                yield return ClickButton("Options");
+                Expect(GameObject.Find("Sensitivity") != null && GameObject.Find("Start") == null, "options open");
+                GameSettings.MouseSensitivity = 1f;
+                yield return ClickButton("More");
+                yield return ClickButton("More");
+                yield return ClickButton("Less");
+                Expect(Mathf.Approximately(GameSettings.MouseSensitivity, 1.1f) &&
+                       GameObject.Find("Sensitivity").GetComponent<TMP_Text>().text == "mouse 110%", "mouse sensitivity changes");
+                yield return SaveMenuPicture("menu options");
+                yield return ClickButton("Back");
+                Expect(GameObject.Find("Start") != null, "back to the main page");
+
+                GameSettings.MouseSensitivity = oldSetting;
+                if (!hadSetting) PlayerPrefs.DeleteKey(GameSettings.SensitivityKey);
+
+                yield return ClickButton("Start");
+                yield return Frames(30);
+                _floor = Object.FindFirstObjectByType<FloorManager>();
+                Expect(SceneManager.GetActiveScene().name == "SampleScene" && _floor != null && _floor.CurrentFloor == 1, "start begins the game");
+                Expect(Cursor.lockState == CursorLockMode.Locked || !Cursor.visible, "the cursor is hidden in the game");
+                finish();
+                Debug.Log($"[CHECK] Play checks finished, failed: {_failed}");
+                EditorApplication.Exit(_failed == 0 ? 0 : 1);
+            }
+        }
+
+        private static IEnumerator ClickButton(string name)
+        {
+            Vector2 position = ScreenCenter(GameObject.Find(name).GetComponent<RectTransform>());
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = position });
+            yield return Frames(3);
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = position }.WithButton(MouseButton.Left));
+            yield return Frames(3);
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = position });
+            yield return Frames(3);
+        }
+
+        private static IEnumerator SaveMenuPicture(string name)
+        {
+            Camera.main.cullingMask = 1 << 5;
+            yield return SavePicture(name);
         }
 
         private static IEnumerator CheckArenas()
@@ -947,13 +1161,42 @@ namespace Checks
                 Expect(idle == 0, $"{room.name}: {idle} enemies stuck where they appeared");
                 Expect(average < 8, $"{room.name}: average frame below 8 ms");
 
-                foreach (EnemyBase enemy in alive) enemy.GetComponent<EntityStats>().Kill();
+                room.GetComponent<AreaLights>().SetShadows(true);
+                LookAlong(room.transform.position - spot);
+                yield return Frames(3);
+                yield return SavePicture($"arena {room.name}");
+                Debug.Log($"[CHECK] {room.name}: drawing a 1920x1080 picture with all shadows takes {MeasureDrawing():F1} ms");
+
+                foreach (EnemyBase enemy in room.Encounter.Alive.ToList()) enemy.GetComponent<EntityStats>().Kill();
                 yield return null;
                 Expect(room.IsCleared, $"{room.name}: cleared after the last kill");
                 _stats.IsInvulnerable = false;
                 Object.Destroy(room.gameObject);
                 yield return null;
             }
+        }
+
+        // Reading one pixel waits for the graphics card
+        private static double MeasureDrawing()
+        {
+            var target = new RenderTexture(1920, 1080, 24);
+            var pixel = new Texture2D(1, 1, TextureFormat.RGB24, false);
+            Camera camera = Camera.main;
+            camera.targetTexture = target;
+            var watch = new System.Diagnostics.Stopwatch();
+            const int count = 30;
+            for (int i = -5; i < count; i++)
+            {
+                if (i == 0) watch.Start();
+                camera.Render();
+                RenderTexture.active = target;
+                pixel.ReadPixels(new Rect(0f, 0f, 1f, 1f), 0, 0);
+            }
+            RenderTexture.active = null;
+            camera.targetTexture = null;
+            Object.Destroy(target);
+            Object.Destroy(pixel);
+            return watch.Elapsed.TotalMilliseconds / count;
         }
 
         // ---------------------------------------------------------------- whole floors

@@ -252,9 +252,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6ecfa474f90ff384f9cf65bc697a579e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Enemies.FlyingShooterEnemy
-  moveSpeed: 10
+  moveSpeed: 5
   turnSpeed: 720
-  acceleration: 30
+  acceleration: 15
   separationDistance: 2
   shootingDistance: 22
   preferredDistance: 12

@@ -285,17 +285,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7428d0568fe1db24f9f466fc6329cbd8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CharacterController
-  maxVelocity: 30
-  moveAcceleration: 50
-  moveDeceleration: 90
+  maxVelocity: 15
+  moveAcceleration: 25
+  moveDeceleration: 45
   jumpBufferTime: 0.15
   fallingAcceleration: 10
   maxFallingSpeed: -50
   gravityStrength: 10
   jumpForce: 20
-  strafeAcceleration: 80
+  strafeAcceleration: 40
   wallrunDuration: 1.5
-  wallrunMinSpeed: 10
+  wallrunMinSpeed: 5
   wallrunMaxRise: 4
   wallrunEndGravity: 20
   wallrunJumpBoost: 30

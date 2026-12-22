@@ -35,6 +35,12 @@ namespace Enemies
         public abstract float SpawnHeight { get; }
         public bool IsActive { get; private set; }
 
+        protected EnemySquad Squad { get; private set; } = EnemySquad.WithoutRoom;
+        /// <summary>Place around the player given by the squad, in degrees.</summary>
+        public float SquadAngle { get; set; }
+        /// <summary>Used by the squad for sorting.</summary>
+        public float CurrentAngle { get; set; }
+
         public event Action<EnemyBase> Defeated;
 
         protected float DistanceToPlayer => Vector3.Distance(transform.position, Player.position);
@@ -65,14 +71,18 @@ namespace Enemies
             _room = room;
             Player = player;
             PlayerStats = player.GetComponent<EntityStats>();
+            if (room != null) Squad = room.Encounter.Squad;
         }
 
         public void Activate()
         {
             IsActive = true;
             Stats.IsInvulnerable = false;
+            Squad.Join(this);
             OnActivated();
         }
+
+        protected virtual void OnDisable() => Squad.Leave(this);
 
         private void Update()
         {

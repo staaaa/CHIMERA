@@ -23,7 +23,7 @@ public class CharacterController : MonoBehaviour
     [Tooltip("Longest wallrun in seconds.")]
     [SerializeField] private float wallrunDuration = 1.5f;
     [Tooltip("Slowest speed along the wall that starts a wallrun.")]
-    [SerializeField] private float wallrunMinSpeed = 10f;
+    [SerializeField] private float wallrunMinSpeed = 5f;
     [Tooltip("Fastest climbing speed kept when a wallrun starts.")]
     [SerializeField] private float wallrunMaxRise = 4f;
     [Tooltip("Gravity at the end of a wallrun, it grows from zero.")]

@@ -53,6 +53,8 @@ namespace LevelTools
                 List<string> found = isRoom
                     ? Check(instance.GetComponent<Room>()).ToList()
                     : Check(instance.GetComponent<Transition>()).ToList();
+                if (!instance.TryGetComponent(out AreaLights lights) || lights.Lamps.Count(l => l != null) == 0)
+                    found.Add("no lamps, use Tools/CHIMERA/Add lamps where they are missing");
                 Object.DestroyImmediate(instance);
 
                 foreach (string problem in found) Debug.LogError($"[TOOL] {prefab.name}: {problem}", prefab);
