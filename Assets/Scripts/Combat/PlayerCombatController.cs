@@ -20,6 +20,7 @@ namespace Character.Combat
         [Header("VFX")]
         [SerializeField] private GameObject bareFistVFXPrefab;
         [SerializeField] private Transform vfxCanvasTransform;
+        [SerializeField] private HeldItemView heldItems;
 
         private EntityStats _stats;
         
@@ -89,7 +90,8 @@ namespace Character.Combat
                 else if (weapon.DamageType == TypeOfDamage.RANGED)
                 {
                     float finalDmg = weapon.BaseDamage * _stats.RangedMultiplier;
-                    AttackResolver.ResolveRangedAttack(playerCamera.transform, transform.root, playerCamera.transform.forward, weapon.Range, finalDmg, attackHitMask);
+                    Vector3 end = AttackResolver.ResolveRangedAttack(playerCamera.transform, transform.root, playerCamera.transform.forward, weapon.Range, finalDmg, attackHitMask);
+                    if (heldItems != null) heldItems.ShowShot(handSlot, end);
                 }
             }
             else

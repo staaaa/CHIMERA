@@ -14,6 +14,8 @@ namespace Level_Generation
 
         [SerializeField] private Difficulty difficulty = Difficulty.Medium;
         [SerializeField] private EnemyTable enemyTable;
+        [Tooltip("Lies next to the player at the start of the game.")]
+        [SerializeField] private WorldItem startingItem;
 
         private LevelGenerator _generator;
         private CharacterController _character;
@@ -38,6 +40,7 @@ namespace Level_Generation
             _playerStats.Died += OnPlayerDied;
 
             StartFloor(1);
+            if (startingItem != null && _generator.StartRoom != null) PlaceStartingItem();
         }
 
         private void OnDestroy()
@@ -61,6 +64,25 @@ namespace Level_Generation
             }
             _nextFloorRequested = false;
             _resetRequested = false;
+        }
+
+        // The first free place around the player, starting from the front
+        private void PlaceStartingItem()
+        {
+            const float distance = 3.6f;
+            Vector3 center = _generator.StartRoom.GetPlayerSpawnPosition();
+            Vector3 spot = center;
+            for (int angle = 0; angle < 360; angle += 45)
+            {
+                Vector3 direction = Quaternion.Euler(0f, angle, 0f) * Vector3.forward;
+                Vector3 candidate = center + direction * distance;
+                bool isFree = !Physics.SphereCast(center, 0.5f, direction, out _, distance, 1, QueryTriggerInteraction.Ignore);
+                bool isSameLevel = Physics.Raycast(candidate, Vector3.down, 1.3f, 1, QueryTriggerInteraction.Ignore);
+                if (!isFree || !isSameLevel) continue;
+                spot = candidate;
+                break;
+            }
+            Instantiate(startingItem).Appear(spot, Quaternion.Euler(0f, 90f, 0f));
         }
 
         public void GoToNextFloor() => _nextFloorRequested = true;

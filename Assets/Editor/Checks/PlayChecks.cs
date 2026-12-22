@@ -5,6 +5,8 @@ using System.Linq;
 using Character.Combat;
 using DialogBox;
 using Enemies;
+using Equipment;
+using Equipment.GearInventory;
 using Interaction;
 using Level_Generation;
 using LevelTools;
@@ -94,6 +96,8 @@ namespace Checks
                 ("start", CheckStart),
                 ("ui", CheckUi),
                 ("movement", CheckMovement),
+                ("wallrun", CheckWallrun),
+                ("items", CheckItems),
                 ("combat", CheckCombat),
                 ("walk", CheckWalkingRooms),
                 ("corridors", CheckWalkingCorridors),
@@ -276,7 +280,7 @@ namespace Checks
             placer.enabled = false;
             placer.enabled = true;
             yield return Press(Key.Digit1);
-            int items = Object.FindObjectsByType<Item>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+            int items = Object.FindObjectsByType<Item>(FindObjectsInactive.Include, FindObjectsSortMode.None).Count(i => i.GetComponent<WorldItem>() == null);
             Expect(items == 1, $"one key press gives one item, got {items}");
 
             // Bug 16
@@ -385,6 +389,294 @@ namespace Checks
             Hold();
             yield return Frames(60);
             result(fastest);
+        }
+
+        private static GameObject Box(string tag, Vector3 center, Vector3 size)
+        {
+            GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.tag = tag;
+            box.transform.position = center;
+            box.transform.localScale = size;
+            return box;
+        }
+
+        private static bool IsWallrunning => _machine.GetMovementState() == PlayerMovementState.Wallrunning;
+
+        /// <summary>Runs with W held and jumps after some time. The wall is on the right, 0 degrees is along it.</summary>
+        private static IEnumerator JumpAtWall(Vector3 start, float angle, int runFrames)
+        {
+            yield return Place(start);
+            LookAlong(Quaternion.Euler(0f, angle, 0f) * Vector3.forward);
+            Hold(Key.W);
+            yield return Frames(runFrames);
+            Hold(Key.W, Key.Space);
+            yield return Frames(3);
+            Hold(Key.W);
+        }
+
+        private static IEnumerator CheckWallrun()
+        {
+            // Walls of a few parts, like in rooms with doors
+            var origin = new Vector3(0f, 0f, -3000f);
+            var level = new List<GameObject> { Box("Floor", origin + Vector3.down * 0.5f, new Vector3(60f, 1f, 400f)) };
+            for (int i = -10; i < 10; i++)
+            {
+                level.Add(Box("Wall", origin + new Vector3(7.5f, 15f, i * 20f + 10f), new Vector3(1f, 30f, 20f)));
+                level.Add(Box("Wall", origin + new Vector3(-7.5f, 15f, i * 20f + 10f), new Vector3(1f, 30f, 20f)));
+            }
+            Physics.SyncTransforms();
+
+            foreach (float angle in new[] { 90f, 75f, 65f })
+            {
+                yield return JumpAtWall(origin, angle, 12);
+                bool wallrun = false;
+                int frames = 0;
+                for (; frames < 100 && _machine.GetMovementState() != PlayerMovementState.Grounded; frames++)
+                {
+                    wallrun |= IsWallrunning;
+                    yield return null;
+                }
+                Expect(!wallrun && frames < 30, $"a jump into the wall at {angle} degrees falls down after {frames * Step:F2} s");
+            }
+
+            // On the ground, pushing into the wall
+            yield return Place(origin + new Vector3(4f, 0f, -100f));
+            LookAlong(Quaternion.Euler(0f, 30f, 0f) * Vector3.forward);
+            Hold(Key.W);
+            bool grounded = true;
+            float slowest = float.PositiveInfinity;
+            for (int i = 0; i < 150; i++)
+            {
+                yield return null;
+                grounded &= _machine.GetMovementState() == PlayerMovementState.Grounded;
+                if (i > 100) slowest = Mathf.Min(slowest, HorizontalSpeed);
+            }
+            Expect(grounded && slowest > 20f, $"walking along the wall keeps the player on the ground, speed {slowest:F1}");
+
+            // A full wallrun
+            Vector3 runStart = origin + new Vector3(-0.5f, 0f, -150f);
+            yield return JumpAtWall(runStart, 25f, 33);
+            for (int i = 0; i < 40 && !IsWallrunning; i++) yield return null;
+            Expect(IsWallrunning, "a jump along the wall starts a wallrun");
+            Vector3 from = _player.transform.position;
+            float highest = from.y;
+            int time = 0;
+            slowest = float.PositiveInfinity;
+            for (; time < 200 && IsWallrunning; time++)
+            {
+                highest = Mathf.Max(highest, _player.transform.position.y);
+                slowest = Mathf.Min(slowest, HorizontalSpeed);
+                yield return null;
+            }
+            Expect(time * Step > 0.8f && time * Step < 1.6f && slowest > 20f,
+                $"wallrun: {time * Step:F2} s, {_player.transform.position.z - from.z:F0} m, slowest {slowest:F1} m/s, height {from.y:F1} -> {highest:F1} -> {_player.transform.position.y:F1}");
+            bool again = false;
+            for (int i = 0; i < 100 && _machine.GetMovementState() != PlayerMovementState.Grounded; i++)
+            {
+                again |= IsWallrunning;
+                yield return null;
+            }
+            Expect(!again, "the same wall can't be used again in the air");
+
+            // Letting W go
+            yield return JumpAtWall(runStart, 25f, 33);
+            for (int i = 0; i < 40 && !IsWallrunning; i++) yield return null;
+            yield return Frames(10);
+            bool before = IsWallrunning;
+            Hold();
+            yield return Frames(3);
+            Expect(before && !IsWallrunning, "letting W go ends the wallrun");
+
+            // From wall to wall
+            yield return JumpAtWall(runStart, 25f, 33);
+            for (int i = 0; i < 40 && !IsWallrunning; i++) yield return null;
+            yield return Frames(10);
+            float along = _body.linearVelocity.z;
+            Hold(Key.W, Key.Space);
+            yield return Frames(3);
+            Hold(Key.W);
+            Vector3 jump = _body.linearVelocity;
+            Expect(jump.x < -10f && jump.y > 15f && jump.z > along - 2f, $"jump off the wall: speed along it {along:F1} -> {jump.z:F1}, away {-jump.x:F1}");
+            // The walls are 14 m apart, that takes the second jump too
+            LookAlong(Quaternion.Euler(0f, -25f, 0f) * Vector3.forward);
+            yield return Frames(20);
+            Hold(Key.W, Key.Space);
+            for (int i = 0; i < 100 && !IsWallrunning; i++) yield return null;
+            Expect(IsWallrunning && _player.transform.position.x < origin.x, "the opposite wall starts another wallrun");
+
+            Hold();
+            foreach (GameObject box in level) Object.Destroy(box);
+        }
+
+        private static Item[] AllItems() => Object.FindObjectsByType<Item>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+        private static IEnumerator LookAtItem(WorldItem item, Vector3 offset)
+        {
+            _player.Teleport(item.transform.position + offset + Vector3.up);
+            yield return Frames(15);
+            Vector3 direction = item.Center - Camera.main.transform.position;
+            float up = Mathf.Asin(direction.normalized.y) * Mathf.Rad2Deg;
+            _state.rotation = new Vector2(Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg, up);
+            yield return Frames(4);
+        }
+
+        private static Vector2 ScreenCenter(RectTransform rect) => RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+
+        private static IEnumerator Drag(Vector2 from, Vector2 to)
+        {
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = from });
+            yield return Frames(3);
+            for (int i = 0; i <= 10; i++)
+            {
+                InputSystem.QueueStateEvent(_mouse, new MouseState { position = Vector2.Lerp(from, to, i / 10f) }.WithButton(MouseButton.Left));
+                yield return Frames(2);
+            }
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = to });
+            yield return Frames(3);
+        }
+
+        private static ItemView FindView(Item item) => Object.FindObjectsByType<ItemView>(FindObjectsSortMode.None).Single(v => v.GetItemRef() == item);
+
+        private static IEnumerator DropWithQ(Item item)
+        {
+            InputSystem.QueueStateEvent(_mouse, new MouseState { position = ScreenCenter(FindView(item).GetRectTransform()) });
+            yield return Frames(3);
+            yield return Press(Key.Q);
+        }
+
+        private static IEnumerator CheckItems()
+        {
+            _floor.ResetFloor();
+            yield return Frames(30);
+            foreach (Item old in AllItems().Where(i => i.GetComponent<WorldItem>() == null)) Object.DestroyImmediate(old.gameObject);
+            var held = _player.GetComponent<HeldItemView>();
+            EquipmentManager equipment = EquipmentManager.Instance;
+
+            WorldItem rifle = Object.FindObjectsByType<WorldItem>(FindObjectsSortMode.None).Single();
+            float distance = Vector3.Distance(rifle.transform.position, _player.transform.position);
+            Expect(_floor.Generator.StartRoom.ContainsPoint(rifle.transform.position) && distance < 4f, $"the rifle lies {distance:F1} m from the player");
+            Expect(Physics.Raycast(rifle.transform.position, Vector3.down, 0.3f), "the rifle lies on the ground");
+
+            yield return LookAtItem(rifle, Vector3.back * 2f);
+            var interactor = _player.GetComponent<PlayerInteractor>();
+            Expect(ReferenceEquals(interactor.Current, rifle), $"the rifle can be picked up: {interactor.Current?.Prompt}");
+            yield return Press(Key.E);
+            Item item = rifle.Item;
+            Expect(!rifle.gameObject.activeSelf && interactor.Current == null, "E takes the rifle");
+
+            Sprite icon = item.GetSprite();
+            Color[] pixels = icon.texture.GetPixels();
+            float filled = pixels.Count(p => p.a > 0.9f) / (float)pixels.Length;
+            Expect(icon.texture.width == icon.texture.height * 2 && filled > 0.2f && filled < 0.8f && pixels[0].a < 0.01f, $"icon {icon.texture.width}x{icon.texture.height}, filled {filled:P0}");
+
+            // From the inventory to the right hand with the mouse
+            yield return Press(Key.Tab);
+            ItemView view = FindView(item);
+            Expect(item.GetDimensions() == (2, 1) && view.GetRectTransform().rect.size == new Vector2(192f, 96f), "the rifle takes 2x1 in the inventory");
+            var gear = Object.FindFirstObjectByType<GearLayer>();
+            RectTransform slot = null;
+            var slots = new SerializedObject(gear).FindProperty("itemSlots");
+            for (int i = 0; i < slots.arraySize; i++)
+            {
+                SerializedProperty entry = slots.GetArrayElementAtIndex(i);
+                if (entry.FindPropertyRelative("gearType").intValue == (int)GearType.RIGHTHAND) slot = (RectTransform)entry.FindPropertyRelative("slotTransform").objectReferenceValue;
+            }
+            yield return Drag(ScreenCenter(view.GetRectTransform()), ScreenCenter(slot));
+            Expect(equipment.GetItemInGearSlot(GearType.RIGHTHAND, out Item inHand) && inHand == item, "the rifle dragged to the right hand");
+            Expect(held.GetModel(GearType.RIGHTHAND) != null && held.GetModel(GearType.LEFTHAND) == null, "the rifle is visible in the right hand");
+            yield return SavePicture("equipment");
+            yield return Press(Key.Tab);
+
+            // Shooting
+            Room room = CreateRoom("Room13");
+            yield return Place(room.transform.position + new Vector3(0f, 0f, -20f));
+            var dummy = Spawn<ChaserEnemy>(room, room.transform.position + new Vector3(0f, 0f, -8f), false);
+            var dummyStats = dummy.GetComponent<EntityStats>();
+            dummyStats.IsInvulnerable = false;
+            int hits = 0;
+            dummyStats.HealthChanged += (_, _) => hits++;
+            LookAlong(dummy.transform.position - _player.transform.position);
+            yield return Frames(3);
+            InputSystem.QueueStateEvent(_mouse, new MouseState().WithButton(MouseButton.Right));
+            yield return Frames(2);
+            yield return SavePicture("shot");
+            yield return Frames(30);
+            InputSystem.QueueStateEvent(_mouse, new MouseState());
+            yield return Frames(3);
+            Expect(dummy == null && hits == 3, $"a chaser dies after {hits} hits");
+
+            // Dropping from the hand and taking back
+            yield return Place(room.transform.position + new Vector3(0f, 0f, -20f));
+            yield return Press(Key.Tab);
+            yield return DropWithQ(item);
+            yield return Press(Key.Tab);
+            yield return Frames(30);
+            Expect(rifle.gameObject.activeSelf && !equipment.GetItemInGearSlot(GearType.RIGHTHAND, out _) && held.GetModel(GearType.RIGHTHAND) == null, "Q drops the rifle from the hand");
+            float height = rifle.transform.position.y - room.transform.position.y;
+            Expect(height > 0f && height < 0.2f && rifle.transform.parent == room.transform, $"the dropped rifle lies on the ground, {height:F2} m");
+            yield return SavePicture("ground");
+            yield return LookAtItem(rifle, Vector3.back * 2f);
+            yield return Press(Key.E);
+            Expect(!rifle.gameObject.activeSelf, "the dropped rifle can be taken again");
+
+            // An item without a model
+            yield return Press(Key.Digit1);
+            Item duck = AllItems().Single(i => i != item);
+            yield return Press(Key.Q);
+            Expect(!duck.gameObject.activeSelf, "Q does nothing when the inventory is closed");
+            yield return Press(Key.Tab);
+            yield return DropWithQ(duck);
+            yield return Press(Key.Tab);
+            yield return Frames(30);
+            var duckInWorld = duck.GetComponent<WorldItem>();
+            Expect(duck.gameObject.activeSelf && duckInWorld != null, "a duck can be dropped");
+            yield return LookAtItem(duckInWorld, Vector3.back * 2f);
+            yield return SavePicture("duck");
+            Expect(ReferenceEquals(interactor.Current, duckInWorld), "a duck can be picked up");
+
+            // Full inventory: 5x7 cells, the rifle takes two
+            for (int i = 0; i < 40; i++) yield return Press(Key.Digit1);
+            Expect(AllItems().Length == 35, $"a full inventory takes no more items, {AllItems().Length}");
+            yield return Press(Key.E);
+            Expect(duck.gameObject.activeSelf && interactor.Current.Prompt.StartsWith("No space"), "an item stays on the ground when the inventory is full");
+
+            _stats.TakeDamage(1000f, TypeOfDamage.MELEE);
+            yield return Frames(10);
+            Expect(!rifle.gameObject.activeSelf && duck.gameObject.activeSelf, "death changes nothing in items");
+            Object.Destroy(room.gameObject);
+            yield return null;
+            Expect(duck == null && rifle != null, "items on the ground disappear with their floor");
+        }
+
+        // Pictures to look at, only with the -pictures argument
+        private static IEnumerator SavePicture(string name)
+        {
+            string[] arguments = Environment.GetCommandLineArgs();
+            int index = Array.IndexOf(arguments, "-pictures");
+            if (index < 0) yield break;
+
+            var canvas = GameObject.Find("Canvas").GetComponent<Canvas>();
+            Camera camera = Camera.main;
+            var target = new RenderTexture(1920, 1080, 24);
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = camera;
+            canvas.planeDistance = 0.31f;
+            camera.targetTexture = target;
+            int mask = camera.cullingMask;
+            camera.cullingMask |= 1 << canvas.gameObject.layer;
+            Canvas.ForceUpdateCanvases();
+            camera.Render();
+            RenderTexture.active = target;
+            var picture = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+            picture.ReadPixels(new Rect(0f, 0f, target.width, target.height), 0, 0);
+            RenderTexture.active = null;
+            camera.targetTexture = null;
+            camera.cullingMask = mask;
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(arguments[index + 1], name + ".png"), picture.EncodeToPNG());
+            Object.Destroy(target);
+            Object.Destroy(picture);
+            yield return null;
         }
 
         private static T Spawn<T>(Room room, Vector3 position, bool active) where T : EnemyBase
@@ -738,7 +1030,8 @@ namespace Checks
                 yield return EnterCorridor(transition, towardsExit);
                 int points = room.GetComponentsInChildren<SpawnPoint>().Length;
                 int count = room.Encounter.AliveCount;
-                if (count < SpawnCalculator.GetMinimum(points)) Fail($"{room.name}: only {count} enemies");
+                (int min, int max) = SpawnCalculator.GetLimits(room.Category, points, difficulty, _floor.CurrentFloor);
+                if (count < min || count > max) Fail($"{room.name}: {count} enemies, expected {min}-{max}");
                 if (doorBehind.IsOpen) Fail($"{room.name}: the door behind is open in the airlock");
                 yield return Frames(40);
                 if (!roomDoor.IsOpen) Fail($"{room.name}: the door did not open");

@@ -97,13 +97,12 @@ public class InventoryLayer : MonoBehaviour, IItemLayerManager
         return (localPoint.x - rect.xMin, rect.yMax - localPoint.y);
     }
 
-    public void PutItemIntoLayer(Item item)
+    public bool PutItemIntoLayer(Item item)
     {
         EnsureInitialized();
-        if (_repository.TryAdd(item))
-        {
-            SpawnView(item);
-        }
+        if (!_repository.TryAdd(item)) return false;
+        SpawnView(item);
+        return true;
     }
 
     public void EraseItemFromLayer(Item item)

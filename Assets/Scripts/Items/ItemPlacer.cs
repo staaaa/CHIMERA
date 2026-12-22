@@ -82,7 +82,11 @@ public class ItemPlacer : MonoBehaviour
             item.AddGearType(GearType.RIGHTHAND);
         }
         
-        EquipmentManager.Instance.PutItemInInventory(item);
+        if (!EquipmentManager.Instance.TryPutItemInInventory(item))
+        {
+            Destroy(go);
+            return;
+        }
         Debug.Log($"Item {width}x{height} was equipped");
     }
 

@@ -125,22 +125,26 @@ namespace Checks
             {
                 for (int floor = 1; floor <= 11; floor++)
                 {
-                    float expected = (difficulty == Difficulty.Easy ? 0.55f : difficulty == Difficulty.Medium ? 0.65f : 0.75f)
+                    float arena = (difficulty == Difficulty.Easy ? 0.55f : difficulty == Difficulty.Medium ? 0.65f : 0.75f)
                                      + 0.025f * (Mathf.Min(floor, 10) - 1);
-                    Expect(Mathf.Abs(SpawnCalculator.GetChance(difficulty, floor) - expected) < 0.0001f, $"chance for {difficulty} {floor}");
+                    Expect(Mathf.Abs(SpawnCalculator.GetChance(RoomCategory.Arena, difficulty, floor) - arena) < 0.0001f, $"chance for {difficulty} {floor}");
 
-                    foreach (int points in new[] { 10, 30, 80 })
+                    foreach ((RoomCategory category, int points) in new[] { (RoomCategory.Small, 10), (RoomCategory.Medium, 30), (RoomCategory.Arena, 80) })
                     {
+                        (int min, int max) = SpawnCalculator.GetLimits(category, points, difficulty, floor);
+                        if (difficulty == Difficulty.Medium && floor == 1 && category != RoomCategory.Arena)
+                            Expect((min, max) == (category == RoomCategory.Small ? (3, 5) : (12, 16)), $"{category} rooms on the first floor: {min}-{max}");
+                        if (category == RoomCategory.Small) Expect(max <= 6, $"up to {max} enemies in a small room");
                         var counts = new List<int>();
                         for (int i = 0; i < 2000; i++)
                         {
-                            List<int> selected = SpawnCalculator.SelectPoints(points, difficulty, floor, () => UnityEngine.Random.value);
+                            List<int> selected = SpawnCalculator.SelectPoints(category, points, difficulty, floor, () => UnityEngine.Random.value);
                             counts.Add(selected.Count);
                             Expect(selected.Distinct().Count() == selected.Count, "a spawn point was used twice");
-                            Expect(selected.Count >= Mathf.CeilToInt(points / 2f) && selected.Count <= points, $"{selected.Count} of {points} enemies");
+                            Expect(selected.Count >= min && selected.Count <= max, $"{selected.Count} of {points} enemies");
                         }
                         if (floor == 1 || floor == 10)
-                            Debug.Log($"[CHECK] {difficulty}, floor {floor}, {points} points: {counts.Min()}-{counts.Max()}, average {counts.Average():F1}");
+                            Debug.Log($"[CHECK] {difficulty}, floor {floor}, {category}: {counts.Min()}-{counts.Max()}, average {counts.Average():F1}");
                     }
                 }
             }

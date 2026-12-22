@@ -20,7 +20,14 @@ public class CharacterController : MonoBehaviour
     [SerializeField] private float strafeAcceleration;
     
     [Header("Wallrun")]
-    [SerializeField] private float wallrunGraceTime = 2.0f;
+    [Tooltip("Longest wallrun in seconds.")]
+    [SerializeField] private float wallrunDuration = 1.5f;
+    [Tooltip("Slowest speed along the wall that starts a wallrun.")]
+    [SerializeField] private float wallrunMinSpeed = 10f;
+    [Tooltip("Fastest climbing speed kept when a wallrun starts.")]
+    [SerializeField] private float wallrunMaxRise = 4f;
+    [Tooltip("Gravity at the end of a wallrun, it grows from zero.")]
+    [SerializeField] private float wallrunEndGravity = 20f;
     [SerializeField] private float wallrunJumpBoost = 5.0f;
 
     [Header("Gameobject references")]
@@ -29,14 +36,21 @@ public class CharacterController : MonoBehaviour
     [SerializeField] private Camera _camera;
     [SerializeField] private GroundChecker _groundChecker;
     
+    // Direction of flight and of the camera against the wall, 0.5 means at most 60 degrees
+    private const float MinAlongWall = 0.5f;
+    private const float WallGrip = 1f;
+
     private Rigidbody _rb;
+    private WallrunChecker _wallrunChecker;
     private InputSystem_Actions _actions;
     private Vector2 input;
     
     //buffers and timers
     private float _jumpBufferTimer;
     private bool _wasJumpPressed;
-    private float _wallrunGraceTimer;
+    private float _wallrunTime;
+    private float _wallrunSpeed;
+    private Vector3 _wallrunDirection;
 
     // Set by perks
     public float SpeedMultiplier { get; set; } = 1f;
@@ -48,6 +62,7 @@ public class CharacterController : MonoBehaviour
     void Awake()
     {
         _rb = GetComponent<Rigidbody>();
+        _wallrunChecker = GetComponent<WallrunChecker>();
         _actions = new InputSystem_Actions();
         playerState.ResetState();
         
@@ -61,22 +76,11 @@ public class CharacterController : MonoBehaviour
     private void OnEnable()
     {
         _actions.MovementController.Enable();
-        stateMachine.OnStateChanged += HandleStateChanged;
     }
 
     private void OnDisable()
     {
         _actions.MovementController.Disable();
-        stateMachine.OnStateChanged -= HandleStateChanged;
-    }
-
-    private void HandleStateChanged(PlayerMovementState previousState, PlayerMovementState newState)
-    {
-        // Closing a window also reports a change, but the wallrun did not start again
-        if (newState == PlayerMovementState.Wallrunning && !PlayerStateMachine.IsUIState(previousState))
-        {
-            _wallrunGraceTimer = wallrunGraceTime;
-        }
     }
 
     /// <summary>Moves the player at once and stops all movement.</summary>
@@ -86,7 +90,7 @@ public class CharacterController : MonoBehaviour
         _rb.position = position;
         _rb.linearVelocity = Vector3.zero;
         playerState.velocity = Vector3.zero;
-        playerState.lastWallrunedWall = null;
+        playerState.LastWall = null;
         stateMachine.ChangeState(PlayerMovementState.Airborne);
     }
 
@@ -97,7 +101,6 @@ public class CharacterController : MonoBehaviour
         {
             input = Vector2.zero;
             _jumpBufferTimer = 0f;
-            _wallrunGraceTimer -= Time.deltaTime;
             return;
         }
         
@@ -110,13 +113,14 @@ public class CharacterController : MonoBehaviour
         }
         _wasJumpPressed = isJumpPressed;
         _jumpBufferTimer -= Time.deltaTime;
-        _wallrunGraceTimer -= Time.deltaTime;
     }
 
     private void FixedUpdate()
     {
         // Gravity and deceleration work also in UI state, there is just no input then
+        Vector3 velocityBeforeCollisions = playerState.velocity;
         playerState.velocity = _rb.linearVelocity;
+        HandleWallrun(velocityBeforeCollisions);
         HandleVerticalMovement();
         HandleHorizontalMovement();
         _rb.linearVelocity = playerState.velocity;
@@ -129,11 +133,12 @@ public class CharacterController : MonoBehaviour
         // GRAVITY
         if (state != PlayerMovementState.Grounded)
         {
-            if (state == PlayerMovementState.Wallrunning && _wallrunGraceTimer > 0)
+            if (state == PlayerMovementState.Wallrunning)
             {
-                playerState.velocity.y = 0f;
+                // Almost no gravity at first, the pull down comes at the end
+                float progress = _wallrunTime / wallrunDuration;
+                playerState.velocity.y -= wallrunEndGravity * progress * progress * Time.fixedDeltaTime;
             }
-            // APPLY GRAVITY ONLY WHEN NOT WALLRUNING
             else
             {
                 playerState.velocity.y -= gravityStrength * fallingAcceleration * Time.fixedDeltaTime;
@@ -154,12 +159,12 @@ public class CharacterController : MonoBehaviour
             if (state == PlayerMovementState.Wallrunning)
             {
                 playerState.velocity.y = wallrunJumpBoost * JumpMultiplier;
-                Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
-                playerState.velocity.x = wallNorm.x * JumpForce;
-                playerState.velocity.z = wallNorm.y * JumpForce;
+                // Away from the wall, the speed along it stays
+                Vector3 horizontal = _wallrunDirection * _wallrunSpeed + playerState.LastWall.Value.Normal * JumpForce;
+                playerState.velocity.x = horizontal.x;
+                playerState.velocity.z = horizontal.z;
 
                 stateMachine.ChangeState(PlayerMovementState.WallJumped);
-                _wallrunGraceTimer = 0f;
             }
             else
             {
@@ -173,7 +178,68 @@ public class CharacterController : MonoBehaviour
         }
     }
     
-    private void HandleHorizontalMovement()
+    private void HandleWallrun(Vector3 velocityBeforeCollisions)
+    {
+        var state = stateMachine.GetMovementState();
+        if (state == PlayerMovementState.Wallrunning)
+        {
+            if (!TryContinueWallrun()) stateMachine.ChangeState(PlayerMovementState.Airborne);
+        }
+        else if (state != PlayerMovementState.Grounded)
+        {
+            TryStartWallrun(velocityBeforeCollisions);
+        }
+    }
+
+    // The collision has already stopped the movement into the wall, so the angle is checked with the velocity from before
+    private void TryStartWallrun(Vector3 velocityBeforeCollisions)
+    {
+        if (input.y <= 0.5f) return;
+
+        Vector3 wishDir = GetWishDirection();
+        Vector3 flight = Vector3.ProjectOnPlane(velocityBeforeCollisions, Vector3.up);
+
+        foreach (WallSurface wall in _wallrunChecker.GetTouchedWalls())
+        {
+            if (playerState.LastWall.HasValue && playerState.LastWall.Value.IsSameAs(wall)) continue;
+
+            Vector3 along = Vector3.ProjectOnPlane(flight, wall.Normal);
+            float speed = along.magnitude;
+            if (speed < wallrunMinSpeed || speed < flight.magnitude * MinAlongWall) continue;
+            if (Vector3.Dot(wishDir, along / speed) < MinAlongWall) continue;
+            if (!_wallrunChecker.IsHighEnough()) return;
+
+            _wallrunTime = 0f;
+            _wallrunSpeed = speed;
+            _wallrunDirection = along / speed;
+            playerState.LastWall = wall;
+            playerState.jumpsToConsume = playerState.maxJumps;
+            playerState.velocity.y = Mathf.Clamp(playerState.velocity.y, 0f, wallrunMaxRise);
+            stateMachine.ChangeState(PlayerMovementState.Wallrunning);
+            return;
+        }
+    }
+
+    private bool TryContinueWallrun()
+    {
+        _wallrunTime += Time.fixedDeltaTime;
+        if (_wallrunTime > wallrunDuration || input.y <= 0.5f) return false;
+
+        // Something stopped the player
+        if (Vector3.Dot(playerState.velocity, _wallrunDirection) < wallrunMinSpeed * 0.5f) return false;
+
+        if (!_wallrunChecker.TryFollow(playerState.LastWall.Value, out WallSurface wall)) return false;
+
+        // Turning away from the wall or back
+        Vector3 wishDir = GetWishDirection();
+        if (Vector3.Dot(wishDir, wall.Normal) > 0.5f || Vector3.Dot(wishDir, _wallrunDirection) < -0.2f) return false;
+
+        playerState.LastWall = wall;
+        _wallrunDirection = Vector3.ProjectOnPlane(_wallrunDirection, wall.Normal).normalized;
+        return true;
+    }
+
+    private Vector3 GetWishDirection()
     {
         Vector3 forward = _camera.transform.forward;
         forward.y = 0;
@@ -183,7 +249,12 @@ public class CharacterController : MonoBehaviour
         right.y = 0;
         right.Normalize();
         
-        Vector3 wishDir = (forward * input.y + right * input.x).normalized;
+        return (forward * input.y + right * input.x).normalized;
+    }
+
+    private void HandleHorizontalMovement()
+    {
+        Vector3 wishDir = GetWishDirection();
         Vector2 wishDir2D = new Vector2(wishDir.x, wishDir.z);
 
         Vector2 currentHorizontalVel = new Vector2(playerState.velocity.x, playerState.velocity.z);
@@ -217,14 +288,10 @@ public class CharacterController : MonoBehaviour
         //WALL RUN
         else if (state == PlayerMovementState.Wallrunning)
         {
-            //PROJECT VELOCITY VECTOR ONTO CONTACT PLANE
-            Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
-            Vector2 projectedWish = wishDir2D - Vector2.Dot(wishDir2D,  wallNorm) * wallNorm;
-            Vector2 wishVel = projectedWish.normalized * MaxVelocity;
-            
-            //APPLY VELOCITY
-            playerState.velocity.x = wishVel.x;
-            playerState.velocity.z = wishVel.y;
+            // The speed from before the wallrun, a bit towards the wall to stay on it
+            Vector3 velocity = _wallrunDirection * _wallrunSpeed - playerState.LastWall.Value.Normal * WallGrip;
+            playerState.velocity.x = velocity.x;
+            playerState.velocity.z = velocity.z;
         }
         // AIR STRAFING (Airborne or WallJumped)
         else

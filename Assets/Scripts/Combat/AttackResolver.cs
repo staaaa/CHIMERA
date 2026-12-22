@@ -54,7 +54,8 @@ namespace Character.Combat
             }
         }
 
-        public static void ResolveRangedAttack(Transform originTransform, Transform attackerRoot, Vector3 direction, float range, float damage, LayerMask hitMask)
+        /// <summary>Returns the point where the shot ended.</summary>
+        public static Vector3 ResolveRangedAttack(Transform originTransform, Transform attackerRoot, Vector3 direction, float range, float damage, LayerMask hitMask)
         {
             Vector3 startPos = originTransform.position;
             Vector3 endPos = startPos + direction.normalized * range;
@@ -71,14 +72,16 @@ namespace Character.Combat
             if (Physics.Raycast(startPos, direction, out RaycastHit hit, range, hitMask, Triggers))
             {
                 // Prevent hitting ourselves
-                if (hit.transform.IsChildOf(attackerRoot)) return;
+                if (hit.transform.IsChildOf(attackerRoot)) return endPos;
 
+                endPos = hit.point;
                 IDamagable damagable = hit.collider.GetComponentInParent<IDamagable>();
                 if (damagable != null)
                 {
                     damagable.TakeDamage(damage, TypeOfDamage.RANGED);
                 }
             }
+            return endPos;
         }
 
         [System.Diagnostics.Conditional("UNITY_EDITOR")]

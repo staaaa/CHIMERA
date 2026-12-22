@@ -58,12 +58,11 @@ namespace Equipment.GearInventory
             return gearLayer;
         }
 
-        public void PutItemIntoLayer(Item item)
+        public bool PutItemIntoLayer(Item item)
         {
-            if (_repository.TryAdd(item))
-            {
-                SpawnView(item);
-            }
+            if (!_repository.TryAdd(item)) return false;
+            SpawnView(item);
+            return true;
         }
 
         public void EraseItemFromLayer(Item item)
@@ -113,6 +112,11 @@ namespace Equipment.GearInventory
 
             ItemView itemView = Instantiate(itemPrefab, parentTransform);
             itemView.Setup(item);
+            // Big items are shown smaller to fit into the slot
+            RectTransform viewRect = itemView.GetRectTransform();
+            Vector2 slotSize = parentTransform.rect.size;
+            float scale = Mathf.Min(1f, slotSize.x / viewRect.sizeDelta.x, slotSize.y / viewRect.sizeDelta.y);
+            viewRect.localScale = new Vector3(scale, scale, 1f);
 
             itemView.SetItemLayer(this);
             Items[item] = itemView;
