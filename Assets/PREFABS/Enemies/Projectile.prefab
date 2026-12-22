@@ -45,7 +45,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 84f341c9bfff5d747b137082c1076210, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Character.Combat.Projectile
-  speed: 15
+  speed: 25
   radius: 0.2
 --- !u!1 &6963241078992900306
 GameObject:
