@@ -12,9 +12,15 @@ public class Item: MonoBehaviour
     [SerializeField] private string description;
     
     [Header("Item sprite")]
+    [Tooltip("Leave empty to make the icon from the model.")]
     [SerializeField] private Sprite itemSprite;
+    [Tooltip("Turns the model on the generated icon. Without it the front (Z axis) points to the right.")]
+    [SerializeField] private Vector3 iconRotation;
 
-    private List<GearType> _types = new List<GearType>();
+    [Header("Slots where the item can be worn")]
+    [SerializeField] private List<GearType> gearTypes = new List<GearType>();
+
+    private Sprite _generatedIcon;
     private GearType _currentGearPosition = GearType.NONE;
     
     //This defines the item orientation while equipped. If item is not equipped, dropped or anything it
@@ -77,9 +83,19 @@ public class Item: MonoBehaviour
         this.itemSprite = sprite;
     }
 
+    /// <summary>The assigned picture, or one made from the model at the first use.</summary>
     public Sprite GetSprite()
     {
-        return this.itemSprite;
+        if (itemSprite != null) return itemSprite;
+        if (_generatedIcon == null && ItemModel.Exists(this)) _generatedIcon = ItemIconRenderer.Render(this, iconRotation);
+        return _generatedIcon;
+    }
+
+    private void OnDestroy()
+    {
+        if (_generatedIcon == null) return;
+        Destroy(_generatedIcon.texture);
+        Destroy(_generatedIcon);
     }
     
     public float GetWeight()
@@ -107,17 +123,17 @@ public class Item: MonoBehaviour
 
     public void AddGearType(GearType gearType)
     {
-        this._types.Add(gearType);
+        this.gearTypes.Add(gearType);
     }
 
     public void ResetGearTypes()
     {
-        this._types.Clear();
+        this.gearTypes.Clear();
     }
 
     public List<GearType> GetGearTypes()
     {
-        return this._types;
+        return this.gearTypes;
     }
 
     public GearType GetCurrentType()

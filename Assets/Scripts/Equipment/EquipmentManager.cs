@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Equipment;
+using Interaction;
 using UnityEngine;
 
 public class EquipmentManager : MonoBehaviour
@@ -10,6 +11,7 @@ public class EquipmentManager : MonoBehaviour
     [SerializeField] private InventoryLayer mainInventoryLayer;
     [SerializeField] private Tooltip tooltip; 
 
+    private PlayerInteractor _player;
     private List<IItemLayerManager> _itemLayerManagers = new List<IItemLayerManager>();
 
     void Awake()
@@ -40,7 +42,9 @@ public class EquipmentManager : MonoBehaviour
     {
         foreach (var layer in _itemLayerManagers)
         {
-            if (RectTransformUtility.RectangleContainsScreenPoint(layer.GetLayerRect(), screenPosition, camera))
+            // A closed panel is still in the same place of the screen
+            if (layer.GetLayerRect().gameObject.activeInHierarchy &&
+                RectTransformUtility.RectangleContainsScreenPoint(layer.GetLayerRect(), screenPosition, camera))
             {
                 return layer;
             }
@@ -48,9 +52,14 @@ public class EquipmentManager : MonoBehaviour
         return null;
     }
     
-    public void PutItemInInventory(Item item)
+    /// <summary>Returns false if there is no space for the item.</summary>
+    public bool TryPutItemInInventory(Item item)
     {
-        mainInventoryLayer.PutItemIntoLayer(item);
+        if (!mainInventoryLayer.PutItemIntoLayer(item)) return false;
+
+        item.gameObject.SetActive(false);
+        item.transform.SetParent(null, true);
+        return true;
     }
     
     public void DropItemFromInventory(Vector2 screenPosition, Camera camera)
@@ -61,6 +70,11 @@ public class EquipmentManager : MonoBehaviour
         if (layer.TryGetItemAtScreenPosition(screenPosition, camera, out Item item))
         {
             layer.EraseItemFromLayer(item);
+            item.SetOrientation(Orientation.DEFAULT);
+            HideTooltip();
+
+            if (_player == null) _player = FindFirstObjectByType<PlayerInteractor>();
+            WorldItem.Drop(item, _player.transform.position, _player.ViewDirection);
         }
     }
 

@@ -6,7 +6,8 @@ namespace Equipment
     {
         RectTransform GetLayerRect();
 
-        void PutItemIntoLayer(Item item);
+        /// <summary>Returns false if there is no space for the item.</summary>
+        bool PutItemIntoLayer(Item item);
         void EraseItemFromLayer(Item item);
 
         bool TryGetItemAtScreenPosition(Vector2 screenPosition, Camera camera, out Item item);

@@ -38,6 +38,7 @@ public class DragHandler : MonoBehaviour
         _dragView.UpdateOrientation();
 
         RectTransform itemRect = _dragView.GetRectTransform();
+        itemRect.localScale = Vector3.one;
         
         // Find the absolute top-left corner before changing pivot
         Vector3[] corners = new Vector3[4];

@@ -1352,6 +1352,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 3755851935204088243, guid: aec5d5643f6da9f448c4098004af7e3a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 418098149}
+    - targetCorrespondingSourceObject: {fileID: 3755851935204088243, guid: aec5d5643f6da9f448c4098004af7e3a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 418098151}
   m_SourcePrefab: {fileID: 100100000, guid: aec5d5643f6da9f448c4098004af7e3a, type: 3}
 --- !u!1 &418098132 stripped
 GameObject:
@@ -1404,6 +1407,7 @@ MonoBehaviour:
   stateMachine: {fileID: 11400000, guid: 4bd3fc11344b5463ebc657ef9e4b0f67, type: 2}
   bareFistVFXPrefab: {fileID: 7954894121083508748, guid: 4fcdbd587610ed5498e9673a8cea7464, type: 3}
   vfxCanvasTransform: {fileID: 1899611746}
+  heldItems: {fileID: 418098151}
 --- !u!114 &418098148
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1453,6 +1457,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e4c2f6e7c932e884baf5178e342801b9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Perks.PlayerPerks
+--- !u!114 &418098151
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 418098132}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 703aeefcf1df2854484b4b629f242614, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HeldItemView
+  playerCamera: {fileID: 330585546}
+  trailMaterial: {fileID: 2100000, guid: 468d02886bb8d3843bd6b0f64f97df8f, type: 2}
+  handPosition: {x: 0.28, y: -0.22, z: 0.65}
+  modelScale: 0.6
 --- !u!1 &429966246
 GameObject:
   m_ObjectHideFlags: 0
