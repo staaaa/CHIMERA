@@ -41,42 +41,41 @@ namespace Equipment
         void ToggleEq(InputAction.CallbackContext context)
         {
             bool isOpening = !inventoryPanel.activeSelf;
+            if (isOpening && IsOtherWindowOpen()) return;
             
             inventoryPanel.SetActive(isOpening);
             dropShadow.SetActive(isOpening);
             
             if (isOpening)
             {
-                stateMachine.ChangeState(PlayerMovementState.InEquipment);
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
+                stateMachine.OpenWindow(PlayerMovementState.InEquipment);
             }
             else
             {
-                // Restore to the previous movement state before equipment was opened
-                stateMachine.ChangeState(stateMachine.GetPreviousState());
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                stateMachine.CloseWindow(PlayerMovementState.InEquipment);
             }
         }
 
         void ToggleMap(InputAction.CallbackContext context)
         {
             bool isOpening = !mapPanel.activeSelf;
+            if (isOpening && IsOtherWindowOpen()) return;
             mapPanel.SetActive(isOpening);
 
             if (isOpening)
             {
-                stateMachine.ChangeState(PlayerMovementState.InEquipment);
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
+                stateMachine.OpenWindow(PlayerMovementState.InEquipment);
             }
             else
             {
-                stateMachine.ChangeState(stateMachine.GetPreviousState());
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                stateMachine.CloseWindow(PlayerMovementState.InEquipment);
             }
+        }
+
+        // Equipment and map can be open together, but not on top of a dialog or the perk window
+        private bool IsOtherWindowOpen()
+        {
+            return stateMachine.IsInUIState() && stateMachine.GetState() != PlayerMovementState.InEquipment;
         }
     }
 }

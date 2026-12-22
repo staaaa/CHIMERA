@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Character.Combat;
 using Equipment;
 using UnityEngine;
@@ -20,16 +21,34 @@ public class ItemPlacer : MonoBehaviour
 {
     [SerializeField] private TestItemBinding[] testItems;
     [SerializeField] private InputActionReference dropItem;
+    private readonly List<(InputAction action, Action<InputAction.CallbackContext> handler)> _subscriptions =
+        new List<(InputAction, Action<InputAction.CallbackContext>)>();
+
     private void OnEnable()
     {
         foreach (var binding in testItems)
         {
             binding.action.action.Enable();
             var b = binding;
-            binding.action.action.performed += ctx => PutItem(b.width, b.height, b.sprite, b.itemName, b.description);
+            Subscribe(binding.action.action, _ => PutItem(b.width, b.height, b.sprite, b.itemName, b.description));
         }
         dropItem.action.Enable();
-        dropItem.action.performed += ctx => DropItem();
+        Subscribe(dropItem.action, _ => DropItem());
+    }
+
+    private void OnDisable()
+    {
+        foreach (var (action, handler) in _subscriptions)
+        {
+            action.performed -= handler;
+        }
+        _subscriptions.Clear();
+    }
+
+    private void Subscribe(InputAction action, Action<InputAction.CallbackContext> handler)
+    {
+        action.performed += handler;
+        _subscriptions.Add((action, handler));
     }
 
     private void PutItem(int width, int height, Sprite sprite, string itemName, string description)

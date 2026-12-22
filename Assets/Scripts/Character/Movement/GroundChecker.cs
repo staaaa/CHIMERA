@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 public class GroundChecker : MonoBehaviour
@@ -7,47 +6,36 @@ public class GroundChecker : MonoBehaviour
     [SerializeField] private PlayerStateMachine stateMachine;
     [SerializeField] private float jumpCooldown = 0.1f;
     
-    private BoxCollider _boxCollider;
     private float _jumpCooldownTimer;
+    private float _lastFloorContactTime = float.NegativeInfinity;
 
     public void NotifyJumped()
     {
         _jumpCooldownTimer = jumpCooldown;
     }
 
-    private void Update()
+    private void FixedUpdate()
     {
-        _jumpCooldownTimer -= Time.deltaTime;
-    }
+        _jumpCooldownTimer -= Time.fixedDeltaTime;
 
-    private void Start()
-    {
-        _boxCollider = GetComponent<BoxCollider>();
+        // OnTriggerExit is not sent when the floor gets destroyed or disabled, so the contact is checked by time.
+        // OnTriggerStay comes once per physics step.
+        bool lostFloor = Time.fixedTime - _lastFloorContactTime > Time.fixedDeltaTime * 1.5f;
+        if (lostFloor && stateMachine.GetMovementState() == PlayerMovementState.Grounded)
+        {
+            stateMachine.ChangeState(PlayerMovementState.Airborne);
+        }
     }
 
     private void OnTriggerStay(Collider other)
     {
-        if (stateMachine.IsInUIState()) return;
+        if (!other.CompareTag("Floor")) return;
         
-        if (other.CompareTag("Floor"))
-        {
-            if (_jumpCooldownTimer > 0f) return;
-            stateMachine.ChangeState(PlayerMovementState.Grounded);
-            playerState.lastWallrunedWall = null;
-            playerState.jumpsToConsume = playerState.maxJumps;
-        }
-    }
-
-    private void OnTriggerExit(Collider other)
-    {
-        if (stateMachine.IsInUIState()) return;
+        _lastFloorContactTime = Time.fixedTime;
+        if (_jumpCooldownTimer > 0f) return;
         
-        if (other.CompareTag("Floor"))
-        {
-            if (stateMachine.GetState() == PlayerMovementState.Grounded)
-            {
-                stateMachine.ChangeState(PlayerMovementState.Airborne);
-            }
-        }
+        stateMachine.ChangeState(PlayerMovementState.Grounded);
+        playerState.lastWallrunedWall = null;
+        playerState.jumpsToConsume = playerState.maxJumps;
     }
 }

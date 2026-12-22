@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 86131d03e18dc6148a0f1e53be3d81f1, type: 3}
+  m_Name: EnemyTable
+  m_EditorClassIdentifier: Assembly-CSharp::Enemies.EnemyTable
+  entries:
+  - prefab: {fileID: 7593610762578064816, guid: 2d5338d2c36af1740a65e5b0c3eca95e, type: 3}
+    weight: 40
+  - prefab: {fileID: 3660905977102306867, guid: 47806409e060ec2478cf416b3f21ff73, type: 3}
+    weight: 20
+  - prefab: {fileID: 310597982337913368, guid: f8791a1519deb7044a6a4320f62daa19, type: 3}
+    weight: 10
+  - prefab: {fileID: 6724712897358651706, guid: 9256ad2ec7522f0409f59cef538d7773, type: 3}
+    weight: 15
+  - prefab: {fileID: 3492624129261125704, guid: 11bbbad0abf772542986b763a17a2a05, type: 3}
+    weight: 15

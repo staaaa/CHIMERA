@@ -37,6 +37,13 @@ public class CharacterController : MonoBehaviour
     private float _jumpBufferTimer;
     private bool _wasJumpPressed;
     private float _wallrunGraceTimer;
+
+    // Set by perks
+    public float SpeedMultiplier { get; set; } = 1f;
+    public float JumpMultiplier { get; set; } = 1f;
+
+    private float MaxVelocity => maxVelocity * SpeedMultiplier;
+    private float JumpForce => jumpForce * JumpMultiplier;
     
     void Awake()
     {
@@ -65,10 +72,22 @@ public class CharacterController : MonoBehaviour
 
     private void HandleStateChanged(PlayerMovementState previousState, PlayerMovementState newState)
     {
-        if (newState == PlayerMovementState.Wallrunning)
+        // Closing a window also reports a change, but the wallrun did not start again
+        if (newState == PlayerMovementState.Wallrunning && !PlayerStateMachine.IsUIState(previousState))
         {
             _wallrunGraceTimer = wallrunGraceTime;
         }
+    }
+
+    /// <summary>Moves the player at once and stops all movement.</summary>
+    public void Teleport(Vector3 position)
+    {
+        transform.position = position;
+        _rb.position = position;
+        _rb.linearVelocity = Vector3.zero;
+        playerState.velocity = Vector3.zero;
+        playerState.lastWallrunedWall = null;
+        stateMachine.ChangeState(PlayerMovementState.Airborne);
     }
 
     private void Update()
@@ -77,6 +96,8 @@ public class CharacterController : MonoBehaviour
         if (stateMachine.IsInUIState())
         {
             input = Vector2.zero;
+            _jumpBufferTimer = 0f;
+            _wallrunGraceTimer -= Time.deltaTime;
             return;
         }
         
@@ -94,9 +115,7 @@ public class CharacterController : MonoBehaviour
 
     private void FixedUpdate()
     {
-        // Don't process physics movement when in UI state
-        if (stateMachine.IsInUIState()) return;
-        
+        // Gravity and deceleration work also in UI state, there is just no input then
         playerState.velocity = _rb.linearVelocity;
         HandleVerticalMovement();
         HandleHorizontalMovement();
@@ -105,7 +124,7 @@ public class CharacterController : MonoBehaviour
 
     private void HandleVerticalMovement()
     {
-        var state = stateMachine.GetState();
+        var state = stateMachine.GetMovementState();
         
         // GRAVITY
         if (state != PlayerMovementState.Grounded)
@@ -134,19 +153,17 @@ public class CharacterController : MonoBehaviour
         {
             if (state == PlayerMovementState.Wallrunning)
             {
-                Debug.Log("wallrun jump");
-                playerState.velocity.y = wallrunJumpBoost;
+                playerState.velocity.y = wallrunJumpBoost * JumpMultiplier;
                 Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
-                playerState.velocity.x = wallNorm.x * jumpForce;
-                playerState.velocity.z = wallNorm.y * jumpForce;
+                playerState.velocity.x = wallNorm.x * JumpForce;
+                playerState.velocity.z = wallNorm.y * JumpForce;
 
                 stateMachine.ChangeState(PlayerMovementState.WallJumped);
                 _wallrunGraceTimer = 0f;
             }
             else
             {
-                Debug.Log("normal jump");
-                playerState.velocity.y = jumpForce;
+                playerState.velocity.y = JumpForce;
                 stateMachine.ChangeState(PlayerMovementState.Airborne);
             }
             
@@ -171,12 +188,12 @@ public class CharacterController : MonoBehaviour
 
         Vector2 currentHorizontalVel = new Vector2(playerState.velocity.x, playerState.velocity.z);
         
-        var state = stateMachine.GetState();
+        var state = stateMachine.GetMovementState();
         
         if (state == PlayerMovementState.Grounded)
         {
             float currentAccel = (input != Vector2.zero) ? moveAcceleration : moveDeceleration;
-            Vector2 targetHorizontalVel = wishDir2D * maxVelocity;
+            Vector2 targetHorizontalVel = wishDir2D * MaxVelocity;
             
             if (input != Vector2.zero && currentHorizontalVel.magnitude > 0.5f)
             {
@@ -203,7 +220,7 @@ public class CharacterController : MonoBehaviour
             //PROJECT VELOCITY VECTOR ONTO CONTACT PLANE
             Vector2 wallNorm = new Vector2(playerState.currentWallrunNormalVector.x, playerState.currentWallrunNormalVector.z);
             Vector2 projectedWish = wishDir2D - Vector2.Dot(wishDir2D,  wallNorm) * wallNorm;
-            Vector2 wishVel = projectedWish.normalized * maxVelocity;
+            Vector2 wishVel = projectedWish.normalized * MaxVelocity;
             
             //APPLY VELOCITY
             playerState.velocity.x = wishVel.x;
@@ -212,7 +229,7 @@ public class CharacterController : MonoBehaviour
         // AIR STRAFING (Airborne or WallJumped)
         else
         {
-            float wishSpeed = input != Vector2.zero ? maxVelocity : 0f; 
+            float wishSpeed = input != Vector2.zero ? MaxVelocity : 0f; 
             float currentSpeedInWishDir = Vector2.Dot(currentHorizontalVel, wishDir2D);
             float addSpeed = wishSpeed - currentSpeedInWishDir;
             

@@ -24,6 +24,11 @@ namespace DialogBox
             _lines = data.lines;
         }
 
+        public void Restart()
+        {
+            _currentLine = 0;
+        }
+
         public string GetNextLine()
         {
             if (_currentLine >= _lines.Count) return null;
