@@ -51,8 +51,9 @@ namespace Level_Generation
             _container = new GameObject("Enemies").transform;
             _container.SetParent(transform, false);
 
+            var room = GetComponent<Room>();
             SpawnPoint[] points = GetComponentsInChildren<SpawnPoint>();
-            foreach (int index in SpawnCalculator.SelectPoints(points.Length, difficulty, floor, () => Random.value))
+            foreach (int index in SpawnCalculator.SelectPoints(room.Category, points.Length, difficulty, floor, () => Random.value))
             {
                 SpawnPoint point = points[index];
                 EnemyBase prefab = table.Pick(point.IsFlying);
@@ -60,7 +61,7 @@ namespace Level_Generation
 
                 Vector3 position = point.transform.position + Vector3.up * prefab.SpawnHeight;
                 EnemyBase enemy = Instantiate(prefab, position, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), _container);
-                enemy.Initialize(player, GetComponent<Room>());
+                enemy.Initialize(player, room);
                 enemy.Defeated += OnEnemyDefeated;
                 _alive.Add(enemy);
             }
