@@ -1,8 +1,5 @@
-using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
-using Random = UnityEngine.Random;
 
 namespace Level_Generation
 {
@@ -10,274 +7,96 @@ namespace Level_Generation
     {
         [SerializeField] private List<Room> roomsPrefabs;
         [SerializeField] private List<Transition> transitionPrefabs;
+        [Tooltip("The room with the perk machine. There is always one, at the end of the floor.")]
+        [SerializeField] private Room perkRoomPrefab;
 
-        private int _roomCount;
-        private float _dfsChance;
-        private float _bfsChance;
-        private Queue<Connector> _bfsQueue;
-        private List<Room> _allRooms;
-        private HashSet<Connector> _blockedConnectors;
+        [Tooltip("Number of rooms on a floor, together with the starting room, without the perk machine room.")]
+        [SerializeField, Min(1)] private int roomsPerFloor = 8;
+        [Tooltip("How many random corridor and room pairs are tried at one door before giving up on it.")]
+        [SerializeField, Min(1)] private int placementAttempts = 40;
 
-        private void Awake()
+        private const int MaxLayoutAttempts = 100;
+
+        private GameObject _floorRoot;
+
+        public int RoomsPerFloor => roomsPerFloor;
+        public Room StartRoom { get; private set; }
+        public List<Room> Rooms { get; } = new List<Room>();
+        public List<Transition> Transitions { get; } = new List<Transition>();
+
+        /// <summary>Removes the current floor and builds a new one.</summary>
+        public bool GenerateLevel() => GenerateLevel(roomsPerFloor);
+
+        public bool GenerateLevel(int maxRooms)
         {
-            GenerateLevel(2);
+            FloorPlan plan = PlanFloor(maxRooms);
+            if (plan == null)
+            {
+                Debug.LogError($"Level generator could not fit {maxRooms} rooms in {MaxLayoutAttempts} attempts.", this);
+                return false;
+            }
+
+            Clear();
+            Build(plan);
+            return true;
         }
 
-        public void GenerateLevel(int maxRooms)
+        public FloorPlan PlanFloor(int maxRooms)
         {
-            _roomCount = 1;
-            _dfsChance = 1.0f;
-            _bfsChance = 0.0f;
-            _bfsQueue = new Queue<Connector>();
-            _allRooms = new List<Room>();
-            _blockedConnectors = new HashSet<Connector>();
-
-            Room startingRoom = Instantiate(roomsPrefabs[Random.Range(0, roomsPrefabs.Count)], transform);
-            startingRoom.name = "Starting Room";
-            startingRoom.transform.localPosition = Vector3.zero;
-            startingRoom.RandomizeOpenings(int.MaxValue);
-            _allRooms.Add(startingRoom);
-
-            GenerateNeighbouringRooms(startingRoom, maxRooms);
-            ProcessBfsQueue(maxRooms);
-
-            // Fallback loop: if we ran out of branches (dead ends or collisions) but haven't reached maxRooms, force generation!
-            int emergencyBreak = 0;
-            while (_roomCount < maxRooms && emergencyBreak < 1000)
+            var planner = new FloorPlanner(roomsPrefabs, transitionPrefabs, perkRoomPrefab, placementAttempts);
+            for (int i = 0; i < MaxLayoutAttempts; i++)
             {
-                emergencyBreak++;
-
-                Connector availableConnector = FindUnusedOpenConnector();
-                
-                if (availableConnector == null)
-                {
-                    availableConnector = ForceOpenRandomClosedWall();
-                }
-
-                // If completely boxed in and no closed walls left (very rare), break to avoid infinite loop
-                if (availableConnector == null)
-                {
-                    Debug.LogWarning($"Level generator got stuck at {_roomCount}/{maxRooms} rooms. No more walls to open.");
-                    break;
-                }
-
-                if (TryPlaceRoom(availableConnector, out Room newRoom, out Transition newTransition))
-                {
-                    _roomCount++;
-                    _allRooms.Add(newRoom);
-                    
-                    GenerateNeighbouringRooms(newRoom, maxRooms);
-                    ProcessBfsQueue(maxRooms);
-                }
-                else
-                {
-                    _blockedConnectors.Add(availableConnector);
-                }
-            }
-
-            // Cleanup unused connectors
-            foreach (Room room in _allRooms)
-            {
-                room.CloseUnusedOpenings();
-            }
-        }
-
-        private void GenerateNeighbouringRooms(Room room, int maxRooms)
-        {
-            if (_roomCount >= maxRooms) return;
-
-            List<Connector> connectors = room.GetActiveConnectors();
-
-            foreach (Connector connector in connectors)
-            {
-                if (connector.isUsed || _blockedConnectors.Contains(connector)) continue;
-                if (_roomCount >= maxRooms) break;
-
-                float roll = Random.value;
-                if (roll <= _dfsChance) 
-                {
-                    // DFS
-                    if (TryPlaceRoom(connector, out Room newRoom, out Transition newTransition))
-                    {
-                        _roomCount++;
-                        _allRooms.Add(newRoom);
-                        
-                        // DFS penalty
-                        _dfsChance -= 0.10f;
-                        _bfsChance += 0.10f;
-                        ClampChances();
-                        
-                        GenerateNeighbouringRooms(newRoom, maxRooms);
-                    }
-                    else
-                    {
-                        _blockedConnectors.Add(connector);
-                    }
-                }
-                else 
-                {
-                    // BFS
-                    _bfsQueue.Enqueue(connector);
-                }
-            }
-        }
-
-        private void ProcessBfsQueue(int maxRooms)
-        {
-            while(_bfsQueue.Count > 0 && _roomCount < maxRooms)
-            {
-                Connector connector = _bfsQueue.Dequeue();
-                if (connector.isUsed || _blockedConnectors.Contains(connector)) continue;
-
-                if (TryPlaceRoom(connector, out Room newRoom, out Transition newTransition))
-                {
-                    _roomCount++;
-                    _allRooms.Add(newRoom);
-                    
-                    // BFS penalty
-                    _bfsChance -= 0.15f;
-                    _dfsChance += 0.15f;
-                    ClampChances();
-                    
-                    GenerateNeighbouringRooms(newRoom, maxRooms);
-                }
-                else
-                {
-                    _blockedConnectors.Add(connector);
-                }
-            }
-        }
-
-        private bool TryPlaceRoom(Connector sourceConnector, out Room placedRoom, out Transition placedTransition)
-        {
-            placedRoom = null;
-            placedTransition = null;
-
-            for (int i = 0; i < 5; i++)
-            {
-                // 1. CREATE TRANSITION
-                Transition newTransition = Instantiate(transitionPrefabs[Random.Range(0, transitionPrefabs.Count)], transform);
-                SnapToConnector(newTransition.transform, newTransition.EntryConnector.transform, sourceConnector.transform);
-
-                // 2. CREATE NEW ROOM
-                Room newRoom = Instantiate(roomsPrefabs[Random.Range(0, roomsPrefabs.Count)], transform);
-                newRoom.RandomizeOpenings(Random.Range(1, 4));
-
-                List<Connector> newRoomConnectors = newRoom.GetActiveConnectors();
-                if (newRoomConnectors.Count == 0)
-                {
-                    newRoom.gameObject.SetActive(false);
-                    newTransition.gameObject.SetActive(false);
-                    Destroy(newRoom.gameObject);
-                    Destroy(newTransition.gameObject);
-                    continue;
-                }
-
-                Connector entryPointOnNewRoom = newRoomConnectors[Random.Range(0, newRoomConnectors.Count)];
-                SnapToConnector(newRoom.transform, entryPointOnNewRoom.transform, newTransition.ExitConnector.transform);
-
-                // 3. COLLISION CHECK
-                Physics.SyncTransforms(); // Ensure physics engine knows about the new positions
-
-                if (DoesRoomCollide(newRoom))
-                {
-                    // Collision detected! Clean up and retry.
-                    newRoom.gameObject.SetActive(false);
-                    newTransition.gameObject.SetActive(false);
-                    Destroy(newRoom.gameObject);
-                    Destroy(newTransition.gameObject);
-                    continue;
-                }
-
-                // 4. ACCEPT PLACEMENT
-                sourceConnector.isUsed = true;
-                newTransition.EntryConnector.isUsed = true;
-                newTransition.ExitConnector.isUsed = true;
-                entryPointOnNewRoom.isUsed = true;
-
-                placedRoom = newRoom;
-                placedTransition = newTransition;
-                return true;
-            }
-
-            return false; // Failed 5 times, give up on this branch
-        }
-
-        private bool DoesRoomCollide(Room newRoom)
-        {
-            BoxCollider box = newRoom.GetComponent<BoxCollider>();
-            if (box == null) 
-            {
-                Debug.LogWarning($"Room {newRoom.gameObject.name} does not have a BoxCollider! Collision check skipped.", newRoom);
-                return false; 
-            }
-
-            Vector3 center = newRoom.transform.TransformPoint(box.center);
-            // Slightly reduce the size to allow adjacent walls to touch without triggering collision
-            Vector3 halfExtents = (box.size / 2.0f) * 0.98f;
-
-            Collider[] hits = Physics.OverlapBox(center, halfExtents, newRoom.transform.rotation);
-
-            foreach (Collider hit in hits)
-            {
-                // If we hit something that is part of a room, and it's not our newly generated room
-                Room hitRoom = hit.GetComponentInParent<Room>();
-                if (hitRoom != null && hitRoom != newRoom)
-                {
-                    return true; // Collision detected
-                }
-            }
-
-            return false;
-        }
-
-        private Connector FindUnusedOpenConnector()
-        {
-            List<Room> shuffledRooms = _allRooms.OrderBy(_ => Random.value).ToList();
-
-            foreach (Room room in shuffledRooms)
-            {
-                foreach (Connector conn in room.GetActiveConnectors())
-                {
-                    if (!conn.isUsed && !_blockedConnectors.Contains(conn))
-                    {
-                        return conn;
-                    }
-                }
+                FloorPlan plan = planner.TryPlan(maxRooms, transform.position);
+                if (plan != null) return plan;
             }
             return null;
         }
 
-        private Connector ForceOpenRandomClosedWall()
+        private void Clear()
         {
-            List<Room> shuffledRooms = _allRooms.OrderBy(_ => Random.value).ToList();
+            Rooms.Clear();
+            Transitions.Clear();
+            StartRoom = null;
+            if (_floorRoot == null) return;
 
-            foreach (Room room in shuffledRooms)
+            // Destroy waits until the end of the frame, the old floor must disappear now
+            _floorRoot.SetActive(false);
+            Destroy(_floorRoot);
+        }
+
+        private void Build(FloorPlan plan)
+        {
+            _floorRoot = new GameObject("Floor");
+            _floorRoot.transform.SetParent(transform, false);
+            Transform parent = _floorRoot.transform;
+
+            var built = new Dictionary<PlannedRoom, Room>();
+            foreach (PlannedRoom planned in plan.Rooms)
             {
-                Connector conn = room.ForceOpenRandomClosedWall();
-                if (conn != null) return conn;
+                Room room = Instantiate(planned.Prefab, planned.Position, planned.Rotation, parent);
+                room.name = planned.Prefab.name;
+                for (int i = 0; i < planned.Used.Length; i++)
+                {
+                    room.Walls[i].GetConnector().isUsed = planned.Used[i];
+                }
+                room.OpenOnlyUsedWalls();
+
+                built.Add(planned, room);
+                Rooms.Add(room);
             }
-            return null;
-        }
 
-        private void ClampChances()
-        {
-            _dfsChance = Mathf.Clamp01(_dfsChance);
-            _bfsChance = Mathf.Clamp01(_bfsChance);
-        }
+            StartRoom = built[plan.StartRoom];
+            StartRoom.name = "Starting Room";
 
-        public static void SnapToConnector(Transform objToMove, Transform itsConnector, Transform targetConnector)
-        {
-            Vector3 currentForwardFlat = Vector3.ProjectOnPlane(itsConnector.forward, Vector3.up).normalized;
-            Vector3 targetForwardFlat = Vector3.ProjectOnPlane(-targetConnector.forward, Vector3.up).normalized;
+            foreach (PlannedTransition planned in plan.Transitions)
+            {
+                Transition transition = Instantiate(planned.Prefab, planned.Position, planned.Rotation, parent);
+                transition.name = planned.Prefab.name;
+                transition.Connect(built[planned.From], built[planned.To]);
+                Transitions.Add(transition);
+            }
 
-            float angle = Vector3.SignedAngle(currentForwardFlat, targetForwardFlat, Vector3.up);
-            Quaternion yawRotation = Quaternion.AngleAxis(angle, Vector3.up);
-
-            objToMove.rotation = yawRotation * objToMove.rotation;
-            
-            Vector3 offset = targetConnector.position - itsConnector.position;
-            objToMove.position += offset;
+            Physics.SyncTransforms();
         }
     }
 }

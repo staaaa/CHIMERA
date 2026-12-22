@@ -13,6 +13,8 @@ namespace Character.Combat
         [SerializeField] private Transform meleeOrigin;
         [SerializeField] private Transform rangedOrigin; // e.g. muzzle or head
         [SerializeField] private LayerMask attackHitMask = ~0;
+        [Tooltip("Ranged weapons shoot it. Without a projectile they hit instantly.")]
+        [SerializeField] private Projectile projectilePrefab;
 
         private EntityStats _stats;
 
@@ -56,12 +58,22 @@ namespace Character.Combat
                 if (weapon.DamageType == TypeOfDamage.MELEE)
                 {
                     float finalDmg = weapon.BaseDamage * _stats.MeleeMultiplier;
-                    AttackResolver.ResolveMeleeAttack(meleeOrigin, transform.root, weapon.MeleeHitboxSize, weapon.Range, finalDmg, attackHitMask);
+                    AttackResolver.ResolveMeleeAttack(meleeOrigin, transform, weapon.MeleeHitboxSize, weapon.Range, finalDmg, attackHitMask);
                 }
                 else if (weapon.DamageType == TypeOfDamage.RANGED)
                 {
                     float finalDmg = weapon.BaseDamage * _stats.RangedMultiplier;
-                    AttackResolver.ResolveRangedAttack(rangedOrigin, transform.root, direction, weapon.Range, finalDmg, attackHitMask);
+                    if (projectilePrefab != null)
+                    {
+                        // Kept next to the enemy, so it disappears together with the encounter
+                        Projectile projectile = Instantiate(projectilePrefab, rangedOrigin.position,
+                            Quaternion.LookRotation(direction), transform.parent);
+                        projectile.Launch(direction, weapon.Range, finalDmg, attackHitMask);
+                    }
+                    else
+                    {
+                        AttackResolver.ResolveRangedAttack(rangedOrigin, transform, direction, weapon.Range, finalDmg, attackHitMask);
+                    }
                 }
             }
             else
@@ -73,7 +85,7 @@ namespace Character.Combat
                 Vector3 bareFistsHitbox = new Vector3(1f, 1f, 1f);
                 float bareFistsRange = 1.5f;
 
-                AttackResolver.ResolveMeleeAttack(meleeOrigin, transform.root, bareFistsHitbox, bareFistsRange, finalDmg, attackHitMask);
+                AttackResolver.ResolveMeleeAttack(meleeOrigin, transform, bareFistsHitbox, bareFistsRange, finalDmg, attackHitMask);
             }
         }
     }
